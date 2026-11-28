@@ -4,7 +4,7 @@ import pytest
 
 from utils.adventure_catalog import parse_catalog
 from web.discord_members import display_name, parse_members
-from web.wishlist_view import build_adventure_rows, picker_players
+from web.wishlist_view import build_adventure_rows, find_played_matches, picker_players
 
 CATALOG = parse_catalog({"adventures": [
     {"n": "Spider Hunt", "c": "PS-DC-PUB-15", "h": "2", "t": 1, "i": "1"},
@@ -54,6 +54,36 @@ def test_rows_use_newest_display_name_and_last_run():
     assert rows["Absent without Leave"]["requesters"] == [{"id": 1, "name": "New Nick"}]
     assert rows["Absent without Leave"]["last_run"].date().isoformat() == "2026-11-19"  # Eastern
     assert rows["PS-DC-PUB-15 Spider Hunt"]["last_run"] is None
+
+
+def test_played_matches_check_only_sessions_after_the_request():
+    entries = [
+        _entry("PS-DC-PUB-10", 1, "Mark", datetime(2026, 7, 1)),           # code only; session has full title
+        _entry("PS-DC-PUB-11 Fallen for You", 2, "Pat", datetime(2026, 6, 25)),
+        _entry("PS-DC-PUB-15 Spider Hunt", 3, "Ken", datetime(2026, 7, 1)),  # never logged playing it
+    ]
+    logged = [
+        {"session_name": "PS-DC-PUB-10 Absent without Leave", "session_starts_at": datetime(2026, 8, 12, 16), "discord_user_id": 1},
+        {"session_name": "PS-DC-PUB-11 Fallen for You", "session_starts_at": datetime(2026, 6, 24, 16), "discord_user_id": 2},
+        {"session_name": "PS-DC-PUB-15 Spider Hunt", "session_starts_at": datetime(2026, 8, 1, 16), "discord_user_id": 9},
+    ]
+    matches = find_played_matches(entries, logged)
+
+    assert [(m["name"], m["adventure"], m["checked"]) for m in matches] == [
+        ("Mark", "PS-DC-PUB-10", True),
+        ("Pat", "PS-DC-PUB-11 Fallen for You", False),
+    ]
+    assert matches[0]["session_name"] == "PS-DC-PUB-10 Absent without Leave"
+
+
+def test_played_matches_use_latest_session():
+    entries = [_entry("PS-DC-PUB-11 Fallen for You", 2, "Pat", datetime(2026, 7, 1))]
+    logged = [
+        {"session_name": "PS-DC-PUB-11 Fallen for You", "session_starts_at": datetime(2026, 6, 24, 16), "discord_user_id": 2},
+        {"session_name": "PS-DC-PUB-11 Fallen for You", "session_starts_at": datetime(2026, 9, 1, 16), "discord_user_id": 2},
+    ]
+    [match] = find_played_matches(entries, logged)
+    assert match["played_at"].month == 9 and match["checked"]
 
 
 def test_picker_falls_back_to_wishlist_players():
@@ -107,6 +137,14 @@ def client(monkeypatch):
         lambda uid, adv, name, by: state["added"].append((uid, adv, name)) or True,
     )
     monkeypatch.setattr(web_app.db, "remove_adventure_wishlist_entries", remove_entries)
+    monkeypatch.setattr(web_app.db, "get_logged_session_players", lambda: [
+        {"session_name": "PS-DC-PUB-15 Spider Hunt", "session_starts_at": datetime(2026, 3, 1, 16), "discord_user_id": 2},
+    ])
+    state["removed_pairs"] = []
+    monkeypatch.setattr(
+        web_app.db, "remove_adventure_wishlist",
+        lambda uid, adv: state["removed_pairs"].append((uid, adv)) or True,
+    )
     monkeypatch.setattr(
         web_app.db, "rename_adventure_wishlist",
         lambda old, new: state.update(renamed=(old, new)) or {"moved": 2, "merged": 0},
@@ -147,6 +185,23 @@ def test_remove_without_selection_deletes_nothing(client):
     http, state = client
     response = http.post("/remove", data={"adventure": "PS-DC-PUB-15 Spider Hunt"})
     assert response.status_code == 303 and state["removed"] is None
+
+
+def test_played_section_and_remove_played(client):
+    http, state = client
+    page = http.get("/").text
+    assert "Played it" in page
+    assert 'value="2:PS-DC-PUB-15 Spider Hunt" checked' in page
+
+    response = http.post("/remove-played", data={"entry": ["2:PS-DC-PUB-15 Spider Hunt", "junk", "x:y"]})
+    assert response.status_code == 303
+    assert state["removed_pairs"] == [(2, "PS-DC-PUB-15 Spider Hunt")]
+
+
+def test_remove_played_with_nothing_checked(client):
+    http, state = client
+    http.post("/remove-played", data={})
+    assert state["removed_pairs"] == []
 
 
 def test_rename(client):

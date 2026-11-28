@@ -1011,6 +1011,24 @@ def get_adventure_wishlist_for_adventure(adventure: str) -> list:
         conn.close()
 
 
+def get_logged_session_players() -> list[dict]:
+    """Every player /gotime recorded, with the session's name and start time (UTC, naive)."""
+    conn = _connect()
+    try:
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """SELECT s.session_name, s.session_starts_at, sp.discord_user_id
+               FROM sessions s
+               JOIN session_players sp ON sp.session_id = s.id
+               ORDER BY s.session_starts_at""",
+        )
+        rows = cursor.fetchall()
+        cursor.close()
+        return rows
+    finally:
+        conn.close()
+
+
 def rename_adventure_wishlist(old: str, new: str) -> dict:
     """Move every request for ``old`` to ``new``.
 

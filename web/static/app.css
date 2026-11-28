@@ -151,3 +151,24 @@ form.rename { display: flex; gap: .5rem; margin: .5rem 0 .25rem; }
 .player-adventures li { display: flex; justify-content: space-between; gap: .5rem; padding: .2rem .4rem; border-radius: 6px; }
 .player-adventures li:hover { background: var(--surface-2); }
 .empty { color: var(--muted); }
+
+.played {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+  padding: .9rem 1rem; margin-bottom: 1.25rem;
+}
+.played summary { list-style: none; }
+.played summary::-webkit-details-marker { display: none; }
+.played summary h2 { display: flex; gap: .5rem; align-items: center; margin: 0; }
+.played summary h2::before { content: "▸"; color: var(--muted); font-size: .9rem; }
+.played[open] summary h2::before { content: "▾"; }
+.hint { color: var(--muted); font-size: .85rem; margin: .5rem 0 .75rem; }
+.played table { width: 100%; border-collapse: collapse; font-size: .9rem; margin-bottom: .75rem; }
+.played th { text-align: left; color: var(--muted); font-weight: 600; padding: .3rem .5rem; border-bottom: 1px solid var(--border); }
+.played td { padding: .35rem .5rem; border-bottom: 1px solid var(--border); vertical-align: top; }
+.played tr.after td { color: var(--muted); }
+@media (max-width: 600px) {
+  .played thead { display: none; }
+  .played tr { display: grid; grid-template-columns: auto 1fr; gap: 0 .5rem; padding: .4rem 0; border-bottom: 1px solid var(--border); }
+  .played td { border: 0; padding: .1rem .25rem; }
+  .played td:first-child { grid-row: span 4; }
+}

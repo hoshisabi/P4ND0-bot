@@ -35,7 +35,13 @@ from utils.log import log
 from utils.warhorn_api import parse_warhorn_dt
 from utils.wishlist_format import build_browse_catalog, build_wishlist_catalog
 from web import discord_members
-from web.wishlist_view import EASTERN, build_adventure_rows, build_player_rows, picker_players
+from web.wishlist_view import (
+    EASTERN,
+    build_adventure_rows,
+    build_player_rows,
+    find_played_matches,
+    picker_players,
+)
 
 HERE = Path(__file__).resolve().parent
 LOCAL_HOSTS = ["127.0.0.1", "localhost"]
@@ -104,6 +110,7 @@ def index(request: Request):
     return templates.TemplateResponse(request, "index.html", {
         "view": view,
         "adventures": build_adventure_rows(entries, recent, get_catalog()),
+        "played": find_played_matches(entries, db.get_logged_session_players()),
         "players": build_player_rows(entries),
         "picker": picker_players(members, entries),
         "members_error": members_error,
@@ -184,6 +191,23 @@ async def remove(request: Request):
     return _back(view, f"Removed {names} from {adventure}.")
 
 
+async def remove_played(request: Request):
+    """Remove individual (player, adventure) entries, each posted as ``<user id>:<adventure>``."""
+    form = await request.form()
+    view = _view(form)
+    pairs = []
+    for value in form.getlist("entry"):
+        user_id, sep, adventure = str(value).partition(":")
+        if sep and user_id.isdigit() and adventure.strip():
+            pairs.append((int(user_id), adventure.strip()))
+    if not pairs:
+        return _back(view, "Check at least one entry to remove.", "err")
+    removed = await asyncio.to_thread(
+        lambda: sum(db.remove_adventure_wishlist(user_id, adventure) for user_id, adventure in pairs)
+    )
+    return _back(view, f"Removed {removed} played {'entry' if removed == 1 else 'entries'} from the wishlist.")
+
+
 async def rename(request: Request):
     form = await request.form()
     view = _view(form)
@@ -240,6 +264,7 @@ def create_app() -> Starlette:
             Route("/api/suggest", suggest),
             Route("/add", add, methods=["POST"]),
             Route("/remove", remove, methods=["POST"]),
+            Route("/remove-played", remove_played, methods=["POST"]),
             Route("/rename", rename, methods=["POST"]),
             Route("/members/refresh", refresh_members, methods=["POST"]),
             Mount("/static", StaticFiles(directory=HERE / "static"), name="static"),

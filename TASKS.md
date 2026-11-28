@@ -117,7 +117,9 @@ adding means typing names, and trimming or fixing other players' entries takes o
 - [ ] Use it for a few weeks, note what's still clunky.
 - [ ] Pick a host (VPS, blueglow on the LAN, or a Python PaaS) and add Discord OAuth before exposing it anywhere.
 - [ ] Player view: players sign in with Discord and edit their own list.
-- [ ] Trim-after-session shortcut: pick the latest session, check who played, remove them.
+- [x] "Played it" section: wishlist entries whose player /gotime logged in a session of that adventure. Pre-checked
+      only when the session came after the request; nothing is removed until "Remove checked". Only covers sessions
+      where /gotime ran and players who were in voice then.
 
 ---
 

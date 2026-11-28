@@ -1,6 +1,6 @@
 """Shape wishlist rows for the web page. No web-framework imports, so it can be unit-tested."""
 
-from datetime import datetime
+from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
 from utils.adventure_catalog import canonical_catalog_name, normalize
@@ -77,6 +77,43 @@ def build_adventure_rows(entries: list[dict], recent_sessions: list[dict], catal
             "duplicates": [other for other in groups[key] if other != adventure],
         })
     return rows
+
+
+def find_played_matches(entries: list[dict], logged_players: list[dict]) -> list[dict]:
+    """Wishlist entries whose player was logged (by /gotime) in a session of that adventure.
+
+    ``checked`` is True when the latest such session started after the request
+    was made; a request made after playing may be a replay request, so it is
+    left for the admin to decide. Both timestamps are naive UTC from the DB.
+    """
+    names = _player_names(entries)
+    catalog = build_wishlist_catalog(entries)
+    by_key = {(entry["discord_user_id"], entry["adventure"]): entry for entry in entries}
+
+    latest: dict[tuple[int, str], dict] = {}
+    for row in logged_players:
+        adventure = match_wishlist_adventure(catalog, row["session_name"])
+        key = (row["discord_user_id"], adventure)
+        if not adventure or key not in by_key:
+            continue
+        if key not in latest or row["session_starts_at"] > latest[key]["session_starts_at"]:
+            latest[key] = row
+
+    matches = []
+    for (user_id, adventure), row in latest.items():
+        requested = by_key[(user_id, adventure)].get("created_at")
+        played = row["session_starts_at"]
+        matches.append({
+            "user_id": user_id,
+            "name": names.get(user_id) or f"user {user_id}",
+            "adventure": adventure,
+            "session_name": row["session_name"],
+            "played_at": played.replace(tzinfo=timezone.utc),
+            "requested_at": requested.replace(tzinfo=timezone.utc) if requested else None,
+            "checked": requested is None or played > requested,
+        })
+    matches.sort(key=lambda m: (m["played_at"], m["adventure"].casefold(), m["name"].casefold()), reverse=True)
+    return matches
 
 
 def build_player_rows(entries: list[dict]) -> list[dict]:

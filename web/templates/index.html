@@ -65,6 +65,38 @@
   </section>
 
   <section class="list">
+    {% if played %}
+    <details class="played" open>
+      <summary><h2>Played it <span class="count">{{ played|length }}</span></h2></summary>
+      <p class="hint">
+        Players logged by <code>/gotime</code> in a session of an adventure they wishlisted.
+        Unchecked rows were requested after that session, so they may be replay requests.
+        Only sessions where <code>/gotime</code> ran, and players in voice at that moment, show up here.
+      </p>
+      <form method="post" action="/remove-played">
+        <input type="hidden" name="view" value="{{ view }}">
+        <table>
+          <thead><tr><th></th><th>Player</th><th>Wishlisted</th><th>Played</th><th>Requested</th></tr></thead>
+          <tbody>
+            {% for m in played %}
+            <tr class="{{ '' if m.checked else 'after' }}">
+              <td><input type="checkbox" name="entry" value="{{ m.user_id }}:{{ m.adventure }}" {% if m.checked %}checked{% endif %}
+                         aria-label="Remove {{ m.adventure }} for {{ m.name }}"></td>
+              <td>{{ m.name }}</td>
+              <td>{{ m.adventure }}{% if m.session_name != m.adventure %}<br><small>session: {{ m.session_name }}</small>{% endif %}</td>
+              <td>{{ m.played_at|date }}</td>
+              <td>{{ m.requested_at|date }}{% if not m.checked %} <span class="badge warn">after playing</span>{% endif %}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+        <div class="actions">
+          <button type="submit" class="danger" data-confirm="Remove the checked entries from the wishlist?">Remove checked</button>
+        </div>
+      </form>
+    </details>
+    {% endif %}
+
     <div class="toolbar">
       <nav class="tabs">
         <a href="/?view=adventure" {% if view == 'adventure' %}aria-current="page"{% endif %}>By adventure</a>
