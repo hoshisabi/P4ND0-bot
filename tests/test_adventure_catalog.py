@@ -54,6 +54,20 @@ def test_canonical_catalog_name_by_code_title_or_name():
     )
 
 
+def test_canonical_catalog_name_ignores_autocomplete_label_details():
+    catalog = parse_catalog({"adventures": [
+        {"n": "The Darkwood Webs (Lost Tales of Myth Drannor)", "c": "DDAL00-02a", "h": "2", "t": 1},
+    ]})
+    real = "DDAL00-02a The Darkwood Webs (Lost Tales of Myth Drannor)"
+    assert canonical_catalog_name(real, catalog) == real
+    assert canonical_catalog_name(f"{real} (2h, T1)", catalog) == real
+    assert canonical_catalog_name("PS-DC-PUB-15 Spider Hunt (2h, T2, prepped)", CATALOG) == "PS-DC-PUB-15 Spider Hunt"
+    assert canonical_catalog_name("Spider Hunt (ran Nov 4)", CATALOG) == "PS-DC-PUB-15 Spider Hunt"
+    assert resolve_adventure_name("Something homebrew (requested)", [], CATALOG) == "Something homebrew"
+    # Parentheses that aren't label details stay part of the name.
+    assert resolve_adventure_name("Homebrew (Part 2)", [], CATALOG) == "Homebrew (Part 2)"
+
+
 def test_canonical_catalog_name_refuses_ambiguous_matches():
     assert canonical_catalog_name("DDAL00-01", CATALOG) is None
     assert canonical_catalog_name("The Rescue", CATALOG) is None

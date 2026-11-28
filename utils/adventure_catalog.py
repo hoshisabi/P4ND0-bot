@@ -13,6 +13,10 @@ CHOICE_MAX_LEN = 100
 _ARTICLES = {"a", "an", "the"}
 _LEADING_ZEROS = re.compile(r"(?<![0-9])0+(?=[0-9])")
 _COPY_SUFFIX = re.compile(r"\s*\(\d+[a-z]?\)$", re.IGNORECASE)
+# The details suggest_adventures appends to a choice label, e.g. "(2h, T1, prepped)" or "(ran Nov 4)".
+_CHOICE_SUFFIX = re.compile(
+    r"\s*\((?:requested|ran [A-Z][a-z]{2} \d{1,2}|\d+h(?:, T\d+)?(?:, prepped)?|T\d+(?:, prepped)?|prepped)\)\s*$"
+)
 _catalog: list[dict] = []
 
 
@@ -138,12 +142,20 @@ def _unique(matches: list[str]) -> str | None:
     return next(iter(distinct.values())) if len(distinct) == 1 else None
 
 
+def strip_choice_suffix(text: str) -> str:
+    """Drop an autocomplete label's trailing details, so ``Spider Hunt (2h, T1)`` becomes ``Spider Hunt``.
+
+    Some stored wishlist names carry the label text instead of the bare name.
+    """
+    return _CHOICE_SUFFIX.sub("", text or "")
+
+
 def canonical_catalog_name(text: str, catalog: list[dict]) -> str | None:
     """Catalog name for typed text, matched by full name, code, or title.
 
     Returns None when nothing matches or the match is ambiguous.
     """
-    key = normalize(text)
+    key = normalize(strip_choice_suffix(text))
     if not key:
         return None
     for field in ("name", "code", "title"):
@@ -161,7 +173,7 @@ def resolve_adventure_name(text: str, known_names: list[str], catalog: list[dict
     catalog's ``FR-DC-LOOSE-01``), so requests don't split across two lines.
     Otherwise the catalog's ``CODE Title`` form, otherwise the text as typed.
     """
-    text = (text or "").strip()
+    text = strip_choice_suffix((text or "").strip()).strip()
     canonical = canonical_catalog_name(text, catalog)
     key = normalize(canonical or text)
     known = _unique([name for name in known_names if key and normalize(name) == key])
