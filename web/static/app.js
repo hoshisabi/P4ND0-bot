@@ -107,6 +107,25 @@
     applyFilters();
   }));
 
+  // --- "Played it" checkboxes ---
+  const playedForm = $("#played-form");
+  if (playedForm) {
+    const boxes = $$('input[name="entry"]', playedForm);
+    const removeButton = $("#remove-played");
+    const sync = () => {
+      const n = boxes.filter((box) => box.checked).length;
+      removeButton.disabled = n === 0;
+      removeButton.textContent = n ? `Remove ${n} checked` : "Remove checked";
+      removeButton.dataset.confirm = `Remove ${n} ${n === 1 ? "entry" : "entries"} from the wishlist?`;
+    };
+    playedForm.addEventListener("change", sync);
+    $$("[data-check-all]", playedForm).forEach((button) => button.addEventListener("click", () => {
+      boxes.forEach((box) => { box.checked = button.dataset.checkAll === "true"; });
+      sync();
+    }));
+    sync();
+  }
+
   // Drop ?msg= from the address bar so a reload doesn't show it again.
   if (location.search.includes("msg=")) {
     const url = new URL(location.href);

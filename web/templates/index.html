@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Adventure Wishlist</title>
-  <link rel="stylesheet" href="/static/app.css">
+  <link rel="stylesheet" href="/static/app.css?v={{ asset_version() }}">
 </head>
 <body>
 <header class="top">
@@ -67,31 +67,40 @@
   <section class="list">
     {% if played %}
     <details class="played" open>
-      <summary><h2>Played it <span class="count">{{ played|length }}</span></h2></summary>
-      <p class="hint">
-        Players logged by <code>/gotime</code> in a session of an adventure they wishlisted.
-        Unchecked rows were requested after that session, so they may be replay requests.
-        Only sessions where <code>/gotime</code> ran, and players in voice at that moment, show up here.
-      </p>
-      <form method="post" action="/remove-played">
+      <summary>
+        <h2>Played it <span class="count">{{ played|length }}</span></h2>
+        <span class="sub">wishlisted adventures these players have since played</span>
+      </summary>
+      <form method="post" action="/remove-played" id="played-form">
         <input type="hidden" name="view" value="{{ view }}">
         <table>
-          <thead><tr><th></th><th>Player</th><th>Wishlisted</th><th>Played</th><th>Requested</th></tr></thead>
+          <thead>
+            <tr><th class="check"></th><th>Player</th><th>Adventure</th><th class="when">Played</th><th class="when">Requested</th></tr>
+          </thead>
           <tbody>
             {% for m in played %}
             <tr class="{{ '' if m.checked else 'after' }}">
-              <td><input type="checkbox" name="entry" value="{{ m.user_id }}:{{ m.adventure }}" {% if m.checked %}checked{% endif %}
+              <td class="check"><input type="checkbox" name="entry" value="{{ m.user_id }}:{{ m.adventure }}" {% if m.checked %}checked{% endif %}
                          aria-label="Remove {{ m.adventure }} for {{ m.name }}"></td>
               <td>{{ m.name }}</td>
-              <td>{{ m.adventure }}{% if m.session_name != m.adventure %}<br><small>session: {{ m.session_name }}</small>{% endif %}</td>
-              <td>{{ m.played_at|date }}</td>
-              <td>{{ m.requested_at|date }}{% if not m.checked %} <span class="badge warn">after playing</span>{% endif %}</td>
+              <td>{{ m.adventure }}{% if m.session_name != m.adventure %}<small>Session: {{ m.session_name }}</small>{% endif %}</td>
+              <td class="when">{{ m.played_at|shortdate }}</td>
+              <td class="when">{{ m.requested_at|shortdate }}{% if not m.checked %}<span class="badge warn">after playing</span>{% endif %}</td>
             </tr>
             {% endfor %}
           </tbody>
         </table>
-        <div class="actions">
-          <button type="submit" class="danger" data-confirm="Remove the checked entries from the wishlist?">Remove checked</button>
+        <div class="played-footer">
+          <p class="hint">
+            From <code>/gotime</code>: only sessions where it ran, and players in voice at that moment.
+            Rows requested after playing start unchecked; they may be replay requests.
+          </p>
+          <div class="actions">
+            <button type="button" data-check-all="true">Check all</button>
+            <button type="button" data-check-all="false">Uncheck all</button>
+            <button type="submit" class="danger" id="remove-played"
+                    data-confirm="Remove the checked entries from the wishlist?">Remove checked</button>
+          </div>
         </div>
       </form>
     </details>
@@ -213,6 +222,6 @@
     {% endif %}
   </section>
 </main>
-<script src="/static/app.js"></script>
+<script src="/static/app.js?v={{ asset_version() }}"></script>
 </body>
 </html>

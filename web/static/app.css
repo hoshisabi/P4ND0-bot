@@ -156,19 +156,35 @@ form.rename { display: flex; gap: .5rem; margin: .5rem 0 .25rem; }
   background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
   padding: .9rem 1rem; margin-bottom: 1.25rem;
 }
-.played summary { list-style: none; }
+/* Any display other than list-item removes the browser's own disclosure marker */
+.played summary { display: flex; align-items: baseline; gap: .75rem; flex-wrap: wrap; cursor: pointer; list-style: none; }
 .played summary::-webkit-details-marker { display: none; }
 .played summary h2 { display: flex; gap: .5rem; align-items: center; margin: 0; }
-.played summary h2::before { content: "▸"; color: var(--muted); font-size: .9rem; }
+.played summary h2::before { content: "▸"; color: var(--muted); font-size: .8rem; width: .8rem; }
 .played[open] summary h2::before { content: "▾"; }
-.hint { color: var(--muted); font-size: .85rem; margin: .5rem 0 .75rem; }
-.played table { width: 100%; border-collapse: collapse; font-size: .9rem; margin-bottom: .75rem; }
-.played th { text-align: left; color: var(--muted); font-weight: 600; padding: .3rem .5rem; border-bottom: 1px solid var(--border); }
-.played td { padding: .35rem .5rem; border-bottom: 1px solid var(--border); vertical-align: top; }
+.played .sub { color: var(--muted); font-size: .85rem; }
+.played table { width: 100%; border-collapse: collapse; font-size: .9rem; margin: .75rem 0; }
+.played th {
+  text-align: left; color: var(--muted); font-size: .75rem; font-weight: 600; text-transform: uppercase;
+  letter-spacing: .04em; padding: .4rem .6rem; border-bottom: 1px solid var(--border);
+}
+.played td { padding: .5rem .6rem; border-bottom: 1px solid var(--border); vertical-align: top; }
+.played tbody tr:last-child td { border-bottom: 0; }
+.played tbody tr:hover td { background: var(--surface-2); }
+.played .check { width: 2rem; padding-right: 0; }
+.played .check input { margin: .2rem 0 0; }
+.played .when { white-space: nowrap; width: 1%; }
+.played td small { display: block; margin-top: .1rem; }
+.played td .badge { margin-left: .4rem; }
 .played tr.after td { color: var(--muted); }
+.played-footer { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; }
+.played-footer .hint { margin: 0; flex: 1 1 18rem; }
+.hint { color: var(--muted); font-size: .8rem; }
+button:disabled { opacity: .5; cursor: default; }
 @media (max-width: 600px) {
   .played thead { display: none; }
-  .played tr { display: grid; grid-template-columns: auto 1fr; gap: 0 .5rem; padding: .4rem 0; border-bottom: 1px solid var(--border); }
+  .played tr { display: grid; grid-template-columns: 2rem 1fr; padding: .5rem 0; border-bottom: 1px solid var(--border); }
   .played td { border: 0; padding: .1rem .25rem; }
-  .played td:first-child { grid-row: span 4; }
+  .played td.check { grid-row: span 4; }
+  .played .when { width: auto; }
 }

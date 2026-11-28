@@ -7,6 +7,7 @@ cross-site form posts. It reads and writes the live bot database.
 import asyncio
 import os
 from contextlib import asynccontextmanager
+from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlencode, urlparse
 
@@ -56,7 +57,25 @@ def _fmt_date(value) -> str:
     return f"{value:%b} {value.day}, {value:%Y}"
 
 
+def _fmt_short_date(value) -> str:
+    """``Nov 25``, with the year only when it isn't this year."""
+    if not value:
+        return ""
+    if value.tzinfo:
+        value = value.astimezone(EASTERN)
+    if value.year == datetime.now(EASTERN).year:
+        return f"{value:%b} {value.day}"
+    return _fmt_date(value)
+
+
+def _asset_version() -> str:
+    """Changes whenever a static file changes, so browsers don't keep a stale stylesheet or script."""
+    return str(max(int(path.stat().st_mtime) for path in (HERE / "static").iterdir()))
+
+
 templates.env.filters["date"] = _fmt_date
+templates.env.filters["shortdate"] = _fmt_short_date
+templates.env.globals["asset_version"] = _asset_version
 
 
 def _admin_id() -> int | None:
