@@ -1011,6 +1011,35 @@ def get_adventure_wishlist_for_adventure(adventure: str) -> list:
         conn.close()
 
 
+def rename_adventure_wishlist(old: str, new: str) -> dict:
+    """Move every request for ``old`` to ``new``.
+
+    A player who already requested ``new`` keeps that row; their ``old`` row
+    is dropped. Returns ``{"moved": n, "merged": n}``.
+    """
+    old, new = old.strip(), new.strip()
+    if not old or not new or old == new:
+        return {"moved": 0, "merged": 0}
+
+    conn = _connect()
+    try:
+        cursor = conn.cursor()
+        # BINARY: the column collation ignores case, so a plain
+        # comparison would also match the rows just renamed to ``new``.
+        cursor.execute(
+            "UPDATE IGNORE adventure_wishlist SET adventure=%s WHERE BINARY adventure=%s",
+            (new, old),
+        )
+        moved = cursor.rowcount
+        cursor.execute("DELETE FROM adventure_wishlist WHERE BINARY adventure=%s", (old,))
+        merged = cursor.rowcount
+        conn.commit()
+        cursor.close()
+        return {"moved": moved, "merged": merged}
+    finally:
+        conn.close()
+
+
 def remove_adventure_wishlist_entries(
     adventure: str,
     discord_user_ids: list[int] | None = None,

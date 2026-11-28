@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Adventure Wishlist</title>
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<header class="top">
+  <div>
+    <h1>Adventure Wishlist</h1>
+    <p class="meta">
+      {{ entry_count }} requests · {{ adventures|length }} adventures · {{ players|length }} players
+      · {% if catalog_count %}{{ catalog_count }} catalog adventures{% else %}catalog not loaded yet (reload in a few seconds){% endif %}
+    </p>
+  </div>
+  <p class="live">Live bot database · local only</p>
+</header>
+
+{% if msg %}<div class="flash {{ kind }}" role="status">{{ msg }}</div>{% endif %}
+
+<main>
+  <section class="panel" id="add-panel">
+    <h2>Add a request</h2>
+    <form method="post" action="/add" id="add-form" autocomplete="off">
+      <input type="hidden" name="view" value="{{ view }}">
+      <label class="field">
+        <span>Adventure</span>
+        <div class="combo">
+          <input name="adventure" id="adventure-input" placeholder="Name or code, e.g. PS-DC-PUB-15 or spider hunt" required>
+          <ul class="suggestions" id="suggestions" hidden></ul>
+        </div>
+      </label>
+      <div class="field">
+        <span>Players <small id="picked-count"></small></span>
+        <input type="search" id="player-filter" placeholder="Filter players">
+        <div class="picker" id="picker">
+          {% for p in picker %}
+          <label data-name="{{ p.name|lower }}"><input type="checkbox" name="user_id" value="{{ p.id }}"> {{ p.name }}</label>
+          {% endfor %}
+        </div>
+        {% if members_error %}
+        <p class="warn">{{ members_error }} Showing only players already on the wishlist.</p>
+        {% endif %}
+      </div>
+      <div class="actions">
+        <button type="submit" class="primary">Add</button>
+        <button type="button" id="clear-picks">Clear</button>
+      </div>
+    </form>
+    <form method="post" action="/members/refresh" class="inline">
+      <input type="hidden" name="view" value="{{ view }}">
+      <button type="submit" class="link">Reload Discord members</button>
+    </form>
+
+    {% if recent %}
+    <h3>Recent sessions</h3>
+    <ul class="recent">
+      {% for s in recent %}
+      <li><button type="button" class="link" data-fill-adventure="{{ s.name }}">{{ s.name }}</button> <small>{{ s.played|date }}</small></li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+  </section>
+
+  <section class="list">
+    <div class="toolbar">
+      <nav class="tabs">
+        <a href="/?view=adventure" {% if view == 'adventure' %}aria-current="page"{% endif %}>By adventure</a>
+        <a href="/?view=player" {% if view == 'player' %}aria-current="page"{% endif %}>By player</a>
+      </nav>
+      <input type="search" id="list-filter" placeholder="Filter adventures or players">
+      {% if view == 'adventure' %}
+      <div class="chips" id="row-filters">
+        <button type="button" data-filter="all" aria-pressed="true">All</button>
+        <button type="button" data-filter="ran" aria-pressed="false">Ran recently</button>
+        <button type="button" data-filter="cleanup" aria-pressed="false">Needs cleanup</button>
+      </div>
+      {% endif %}
+    </div>
+
+    {% if view == 'adventure' %}
+      {% for a in adventures %}
+      {% set cleanup = (not a.in_catalog) or a.suggested_name or a.duplicates %}
+      <article class="row" data-search="{{ a.adventure|lower }} {% for r in a.requesters %}{{ r.name|lower }} {% endfor %}"
+               data-ran="{{ 1 if a.last_run else 0 }}" data-cleanup="{{ 1 if cleanup else 0 }}">
+        <header>
+          <h3>{{ a.adventure }}</h3>
+          <span class="count" title="requests">{{ a.requesters|length }}</span>
+        </header>
+        <p class="badges">
+          {% if a.hours %}<span class="badge">{{ a.hours }}h</span>{% endif %}
+          {% if a.tier %}<span class="badge">T{{ a.tier }}</span>{% endif %}
+          {% if a.prepped %}<span class="badge good">prepped</span>{% endif %}
+          {% if a.last_run %}<span class="badge accent">ran {{ a.last_run|date }}</span>{% endif %}
+          {% if not a.in_catalog and not a.suggested_name %}<span class="badge warn">not in catalog</span>{% endif %}
+          {% if a.first_added %}<small>requested since {{ a.first_added|date }}</small>{% endif %}
+        </p>
+
+        <form method="post" action="/remove" class="requesters">
+          <input type="hidden" name="view" value="adventure">
+          <input type="hidden" name="adventure" value="{{ a.adventure }}">
+          <div class="people">
+            {% for r in a.requesters %}
+            <label class="person"><input type="checkbox" name="user_id" value="{{ r.id }}"> {{ r.name }}</label>
+            {% endfor %}
+          </div>
+          <div class="actions">
+            <button type="submit">Remove selected</button>
+            <button type="submit" name="everyone" value="1" class="danger"
+                    data-confirm="Remove all {{ a.requesters|length }} requests for {{ a.adventure }}?">Remove everyone</button>
+            <button type="button" data-fill-adventure="{{ a.adventure }}">Add players…</button>
+          </div>
+        </form>
+
+        {% if a.suggested_name or a.duplicates %}
+        <div class="fixes">
+          {% if a.suggested_name %}
+          <form method="post" action="/rename" class="inline">
+            <input type="hidden" name="view" value="adventure">
+            <input type="hidden" name="old" value="{{ a.adventure }}">
+            <input type="hidden" name="new" value="{{ a.suggested_name }}">
+            <button type="submit" class="fix">Use catalog name: {{ a.suggested_name }}</button>
+          </form>
+          {% endif %}
+          {% for d in a.duplicates %}
+          <form method="post" action="/rename" class="inline">
+            <input type="hidden" name="view" value="adventure">
+            <input type="hidden" name="old" value="{{ a.adventure }}">
+            <input type="hidden" name="new" value="{{ d }}">
+            <button type="submit" class="fix" data-confirm="Move every request for “{{ a.adventure }}” to “{{ d }}”?">Merge into: {{ d }}</button>
+          </form>
+          {% endfor %}
+        </div>
+        {% endif %}
+
+        <details>
+          <summary>Rename or merge</summary>
+          <form method="post" action="/rename" class="inline rename">
+            <input type="hidden" name="view" value="adventure">
+            <input type="hidden" name="old" value="{{ a.adventure }}">
+            <input name="new" value="{{ a.adventure }}" list="adventure-names" required>
+            <button type="submit">Rename</button>
+          </form>
+          <small>Renaming to a name already on the list merges the two; players on both keep one request.</small>
+        </details>
+      </article>
+      {% else %}
+      <p class="empty">No wishlist requests yet.</p>
+      {% endfor %}
+      <datalist id="adventure-names">
+        {% for a in adventures %}<option value="{{ a.adventure }}">{% endfor %}
+      </datalist>
+
+    {% else %}
+      {% for p in players %}
+      <article class="row" data-search="{{ p.display_name|lower }} {% for a in p.adventures %}{{ a|lower }} {% endfor %}">
+        <header>
+          <h3>{{ p.display_name }}</h3>
+          <span class="count" title="requests">{{ p.adventures|length }}</span>
+        </header>
+        <ul class="player-adventures">
+          {% for adv in p.adventures %}
+          <li>
+            <span>{{ adv }}</span>
+            <form method="post" action="/remove" class="inline">
+              <input type="hidden" name="view" value="player">
+              <input type="hidden" name="adventure" value="{{ adv }}">
+              <input type="hidden" name="user_id" value="{{ p.discord_user_id }}">
+              <button type="submit" class="x" title="Remove" aria-label="Remove {{ adv }} for {{ p.display_name }}">×</button>
+            </form>
+          </li>
+          {% endfor %}
+        </ul>
+        <button type="button" class="link" data-fill-player="{{ p.discord_user_id }}">Add for {{ p.display_name }}…</button>
+      </article>
+      {% else %}
+      <p class="empty">No wishlist requests yet.</p>
+      {% endfor %}
+    {% endif %}
+  </section>
+</main>
+<script src="/static/app.js"></script>
+</body>
+</html>

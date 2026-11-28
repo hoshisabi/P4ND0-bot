@@ -8,12 +8,20 @@ tooling conventions (`uv`, PowerShell, secrets in `.env`) and `TASKS.md` for the
 |---|---|
 | `hoshisabi/P4ND0-bot` (this repo) | The Discord bot |
 | `hoshisabi/pandodnd-tools` (private; `~/dev/pandodnd-tools`) | Organizer CLI that creates weekly Warhorn sessions; also holds Warhorn API notes (`API_NOTES.md`) and the cross-repo plan (`TASKS.md`) |
-| web app (not created yet) | Wishlist GUI and Warhorn Login, planned for Cloudflare Workers |
+| `web/` (this repo) | Wishlist admin page, local proof of concept. See "Wishlist web app" in `TASKS.md` |
 
 ## Data ownership
 - This repo owns the database schema in `utils/db.py`, including `adventure_wishlist` (discord_user_id, adventure,
   display_name, added_by, created_at). Other repos read it; changes to it are made here first.
-- The wishlist stores Discord ids only. Linking a Discord user to a Warhorn user is deferred until the web app exists.
+- The wishlist stores Discord ids only. Linking a Discord user to a Warhorn user is deferred until the web app is hosted.
+
+## Web app (`web/`)
+- Run: `uv run --group web python -m web` → http://127.0.0.1:8765. Binds to 127.0.0.1 only and has no login.
+- It reads and writes the live bot database from `.env`; changes show up in the bot immediately.
+- Its packages are in the `web` uv dependency group, so `uv export` (used by `deploy.bat` for the bot host's
+  `requirements.txt`) leaves them out.
+- Optional `.env` keys: `WEB_GUILD_ID` (needed only if the bot is in more than one guild), `WEB_ADMIN_DISCORD_ID`
+  (stored as `added_by` on rows added from the page; otherwise NULL).
 
 ## Notes
 - Never commit `.env`, tokens or database credentials.

@@ -94,6 +94,33 @@ Allow players to request adventures they'd like to play in a future session.
 
 ---
 
+### Wishlist web app (proof of concept)
+Local admin page for the wishlist, because managing it through slash commands is slow: browse is a numbered embed,
+adding means typing names, and trimming or fixing other players' entries takes one command per change.
+
+**Decisions (2026-11-28):**
+- Lives in this repo under `web/` (Starlette + server-rendered Jinja templates) so it reuses `utils/db.py` and the
+  catalog matching. Replaces the earlier plan of a separate Cloudflare Workers repo; hosting will need a Python host.
+- Uses the live bot database, read and write.
+- Admin view first, no login. Binds to 127.0.0.1; rejects non-localhost Host headers and cross-site POSTs.
+- Player picker comes from Discord's REST member list using the bot token (bot already has the members intent);
+  falls back to players already on the wishlist if that fails.
+
+**Done:**
+- [x] By-adventure and by-player views, text filter, "ran recently" and "needs cleanup" filters.
+- [x] Add one adventure for several players at once, with catalog/wishlist/recent-session suggestions.
+- [x] Remove selected players or everyone from an adventure; remove single entries from the player view.
+- [x] Rename/merge an adventure (`db.rename_adventure_wishlist`); one-click "use catalog name" and "merge into"
+      for names that resolve to the same adventure.
+
+**Next:**
+- [ ] Use it for a few weeks, note what's still clunky.
+- [ ] Pick a host (VPS, blueglow on the LAN, or a Python PaaS) and add Discord OAuth before exposing it anywhere.
+- [ ] Player view: players sign in with Discord and edit their own list.
+- [ ] Trim-after-session shortcut: pick the latest session, check who played, remove them.
+
+---
+
 ### Encore Feature
 Allow players to request an adventure they missed (or know they'll miss) to be queued for the next time it runs.
 
