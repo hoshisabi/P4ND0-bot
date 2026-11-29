@@ -147,8 +147,10 @@ sign-up for everything. Some requests are also months old.
 
 **Tasks:**
 - [ ] Schema columns, rank-setting in `utils/db.py`; keep ranks compact after removals and renames/merges.
+      Code written 2026-11-29; the SQL (migration, rank shuffle, rename merge) has not run against MySQL yet.
 - [ ] Maintenance page: "Run next" section with the activity window, rank badges on requesters, set ranks in the
-      by-player view.
+      by-player view. Built 2026-11-29 and checked with a mocked DB; needs the migration before it works live.
+      The activity window resets to 6 weeks after any add/remove/rank action.
 - [ ] Discord: `/wishlist top <adventure> <rank>` for players, and show ranks in their own list.
 - [ ] Open: age-out for active players' stale picks (e.g. a `confirmed_at` prompt), if the activity filter isn't enough.
 

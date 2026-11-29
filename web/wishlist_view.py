@@ -1,6 +1,6 @@
 """Shape wishlist rows for the web page. No web-framework imports, so it can be unit-tested."""
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from utils.adventure_catalog import canonical_catalog_name, normalize
@@ -47,6 +47,7 @@ def build_adventure_rows(entries: list[dict], recent_sessions: list[dict], catal
         requesters.setdefault(adventure, []).append({
             "id": entry["discord_user_id"],
             "name": names.get(entry["discord_user_id"]) or f"user {entry['discord_user_id']}",
+            "rank": entry.get("top_rank"),
         })
         created = entry.get("created_at")
         if created and (adventure not in first_added or created < first_added[adventure]):
@@ -66,7 +67,7 @@ def build_adventure_rows(entries: list[dict], recent_sessions: list[dict], catal
         key = normalize(catalog_name or adventure) or adventure.casefold()
         rows.append({
             "adventure": adventure,
-            "requesters": sorted(requesters[adventure], key=lambda r: r["name"].casefold()),
+            "requesters": sorted(requesters[adventure], key=lambda r: (r["rank"] or 9, r["name"].casefold())),
             "in_catalog": info is not None,
             "suggested_name": catalog_name if catalog_name and catalog_name != adventure else None,
             "hours": info["hours"] if info else "",
@@ -117,7 +118,86 @@ def find_played_matches(entries: list[dict], logged_players: list[dict]) -> list
 
 
 def build_player_rows(entries: list[dict]) -> list[dict]:
-    return build_player_wishlists(entries)
+    """Players with their requests as ``picks``: Top 3 first, by rank, then the rest by name."""
+    ranks = {(entry["discord_user_id"], entry["adventure"]): entry.get("top_rank") for entry in entries}
+    players = build_player_wishlists(entries)
+    for player in players:
+        picks = [
+            {"adventure": adventure, "rank": ranks.get((player["discord_user_id"], adventure))}
+            for adventure in player["adventures"]
+        ]
+        player["picks"] = sorted(picks, key=lambda pick: (pick["rank"] or 9, pick["adventure"].casefold()))
+    return players
+
+
+def last_played_by_player(logged_players: list[dict]) -> dict[int, datetime]:
+    """Most recent /gotime-logged session per player (naive UTC, as stored)."""
+    latest: dict[int, datetime] = {}
+    for row in logged_players:
+        user_id, started = row["discord_user_id"], row["session_starts_at"]
+        if user_id not in latest or started > latest[user_id]:
+            latest[user_id] = started
+    return latest
+
+
+def run_next_sort_key(row: dict) -> tuple:
+    """Simple rules first: more active Top 3 players, then more #1s, #2s, #3s,
+    then more active "also interested" players, then the longest Top 3 wait."""
+    counts = [sum(1 for r in row["top"] if r["rank"] == rank) for rank in (1, 2, 3)]
+    return (-len(row["top"]), *(-count for count in counts), -len(row["also"]), -row["longest_wait_days"])
+
+
+def build_run_next(
+    entries: list[dict],
+    logged_players: list[dict],
+    *,
+    weeks: int,
+    now: datetime | None = None,
+) -> list[dict]:
+    """Adventures in at least one active player's Top 3, best candidate first.
+
+    Active means a /gotime-logged session in the last ``weeks`` weeks. Inactive
+    players' picks are listed separately and don't count toward the order.
+    """
+    now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc).replace(tzinfo=None)
+    cutoff = now - timedelta(weeks=weeks)
+    last_played = last_played_by_player(logged_players)
+    names = _player_names(entries)
+
+    by_adventure: dict[str, dict] = {}
+    for entry in entries:
+        user_id = entry["discord_user_id"]
+        played = last_played.get(user_id)
+        since = entry.get("top_since")
+        person = {
+            "id": user_id,
+            "name": names.get(user_id) or f"user {user_id}",
+            "rank": entry.get("top_rank"),
+            "wait_days": (now - since).days if since else None,
+            "last_played": played.replace(tzinfo=timezone.utc) if played else None,
+        }
+        row = by_adventure.setdefault(entry["adventure"], {
+            "adventure": entry["adventure"], "top": [], "also": [], "inactive": [],
+        })
+        if not played or played < cutoff:
+            row["inactive"].append(person)
+        elif person["rank"]:
+            row["top"].append(person)
+        else:
+            row["also"].append(person)
+
+    rows = []
+    for row in by_adventure.values():
+        if not row["top"]:
+            continue
+        row["top"].sort(key=lambda p: (p["rank"], -(p["wait_days"] or 0)))
+        row["also"].sort(key=lambda p: p["name"].casefold())
+        row["inactive"].sort(key=lambda p: (p["rank"] or 9, p["name"].casefold()))
+        row["longest_wait_days"] = max(p["wait_days"] or 0 for p in row["top"])
+        rows.append(row)
+    rows.sort(key=lambda row: row["adventure"].casefold())
+    rows.sort(key=run_next_sort_key)
+    return rows
 
 
 def picker_players(members: list[dict] | None, entries: list[dict]) -> list[dict]:

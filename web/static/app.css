@@ -189,3 +189,18 @@ button:disabled { opacity: .5; cursor: default; }
   .played .when { width: auto; }
 }
 .inline-check { display: flex; align-items: center; gap: .4rem; margin: -.5rem 0 .9rem; font-size: .9rem; }
+
+/* Run next */
+.run-next .weeks { margin: .6rem 0 0; font-size: .85rem; color: var(--muted); }
+.run-next-list { margin: .75rem 0; padding-left: 1.6rem; display: grid; gap: .6rem; }
+.run-next-list li { padding: .1rem 0; }
+.rn-head { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
+.rn-people { display: flex; flex-wrap: wrap; gap: .35rem; align-items: center; margin-top: .3rem; font-size: .85rem; }
+.person-pill { padding: .1rem .5rem; border-radius: 999px; background: var(--accent-bg); color: var(--accent); }
+.person-pill small { color: var(--muted); }
+.rn-people .also { color: var(--muted); }
+.rn-people .inactive { color: var(--muted); opacity: .7; font-style: italic; }
+.rank { color: var(--accent); }
+.player-adventures li > span { flex: 1; }
+.player-adventures li.ranked > span { font-weight: 600; }
+.player-adventures select { font-size: .8rem; padding: .05rem .2rem; }

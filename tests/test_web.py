@@ -51,7 +51,7 @@ def test_rows_use_newest_display_name_and_last_run():
     recent = [{"name": "PS-DC-PUB-10 Absent without Leave", "startsAt": "2026-11-20T00:00:00Z"}]
     rows = {row["adventure"]: row for row in build_adventure_rows(entries, recent, CATALOG)}
 
-    assert rows["Absent without Leave"]["requesters"] == [{"id": 1, "name": "New Nick"}]
+    assert rows["Absent without Leave"]["requesters"] == [{"id": 1, "name": "New Nick", "rank": None}]
     assert rows["Absent without Leave"]["last_run"].date().isoformat() == "2026-11-19"  # Eastern
     assert rows["PS-DC-PUB-15 Spider Hunt"]["last_run"] is None
 

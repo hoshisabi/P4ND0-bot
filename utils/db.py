@@ -7,8 +7,27 @@ from zoneinfo import ZoneInfo
 import mysql.connector
 
 from utils.log import log
+from utils.wishlist_rank import merged_rank, reorder_top_picks
 
 EASTERN = ZoneInfo("America/New_York")
+
+
+_WISHLIST_COLUMNS = "discord_user_id, adventure, display_name, added_by, created_at, top_rank, top_since"
+
+
+def _migrate_wishlist_top_rank(cursor) -> None:
+    """Add the Top 3 columns to an existing adventure_wishlist table. NULL means "also interested"."""
+    cursor.execute("SHOW COLUMNS FROM adventure_wishlist LIKE 'top_rank'")
+    if not cursor.fetchone():
+        cursor.execute("ALTER TABLE adventure_wishlist ADD COLUMN top_rank TINYINT NULL")
+    cursor.execute("SHOW COLUMNS FROM adventure_wishlist LIKE 'top_since'")
+    if not cursor.fetchone():
+        cursor.execute("ALTER TABLE adventure_wishlist ADD COLUMN top_since TIMESTAMP NULL DEFAULT NULL")
+    cursor.execute("SHOW INDEX FROM adventure_wishlist WHERE Key_name = 'uq_wishlist_top_rank'")
+    if not cursor.fetchall():
+        cursor.execute(
+            "ALTER TABLE adventure_wishlist ADD UNIQUE KEY uq_wishlist_top_rank (discord_user_id, top_rank)"
+        )
 
 
 def _connect():
@@ -123,9 +142,13 @@ def init_schema():
                 display_name VARCHAR(255),
                 added_by BIGINT,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                PRIMARY KEY (discord_user_id, adventure)
+                top_rank TINYINT NULL,
+                top_since TIMESTAMP NULL DEFAULT NULL,
+                PRIMARY KEY (discord_user_id, adventure),
+                UNIQUE KEY uq_wishlist_top_rank (discord_user_id, top_rank)
             ) CHARACTER SET utf8mb4
         """)
+        _migrate_wishlist_top_rank(cursor)
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS warhorn_sessions (
                 warhorn_session_id VARCHAR(255) NOT NULL PRIMARY KEY,
@@ -950,8 +973,10 @@ def remove_adventure_wishlist(discord_user_id: int, adventure: str) -> bool:
             "DELETE FROM adventure_wishlist WHERE discord_user_id=%s AND adventure=%s",
             (discord_user_id, adventure),
         )
-        conn.commit()
         removed = cursor.rowcount > 0
+        if removed:
+            _compact_top_ranks(cursor, [discord_user_id])
+        conn.commit()
         cursor.close()
         return removed
     finally:
@@ -963,7 +988,7 @@ def get_adventure_wishlist_for_user(discord_user_id: int) -> list:
     try:
         cursor = conn.cursor(dictionary=True)
         cursor.execute(
-            """SELECT discord_user_id, adventure, display_name, added_by, created_at
+            f"""SELECT {_WISHLIST_COLUMNS}
                FROM adventure_wishlist
                WHERE discord_user_id=%s
                ORDER BY created_at""",
@@ -981,7 +1006,7 @@ def get_adventure_wishlist() -> list:
     try:
         cursor = conn.cursor(dictionary=True)
         cursor.execute(
-            """SELECT discord_user_id, adventure, display_name, added_by, created_at
+            f"""SELECT {_WISHLIST_COLUMNS}
                FROM adventure_wishlist
                ORDER BY adventure, created_at""",
         )
@@ -998,7 +1023,7 @@ def get_adventure_wishlist_for_adventure(adventure: str) -> list:
     try:
         cursor = conn.cursor(dictionary=True)
         cursor.execute(
-            """SELECT discord_user_id, adventure, display_name, added_by, created_at
+            f"""SELECT {_WISHLIST_COLUMNS}
                FROM adventure_wishlist
                WHERE adventure=%s
                ORDER BY display_name, created_at""",
@@ -1041,7 +1066,18 @@ def rename_adventure_wishlist(old: str, new: str) -> dict:
 
     conn = _connect()
     try:
-        cursor = conn.cursor()
+        cursor = conn.cursor(dictionary=True)
+        # Players who requested both lose their ``old`` row below, so note
+        # both Top 3 ranks first and keep the better one on ``new``.
+        cursor.execute(
+            """SELECT o.discord_user_id, o.top_rank AS old_rank, o.top_since AS old_since,
+                      n.top_rank AS new_rank, n.top_since AS new_since
+               FROM adventure_wishlist o
+               JOIN adventure_wishlist n ON n.discord_user_id = o.discord_user_id AND BINARY n.adventure = %s
+               WHERE BINARY o.adventure = %s""",
+            (new, old),
+        )
+        both = cursor.fetchall()
         # BINARY: the column collation ignores case, so a plain
         # comparison would also match the rows just renamed to ``new``.
         cursor.execute(
@@ -1051,9 +1087,87 @@ def rename_adventure_wishlist(old: str, new: str) -> dict:
         moved = cursor.rowcount
         cursor.execute("DELETE FROM adventure_wishlist WHERE BINARY adventure=%s", (old,))
         merged = cursor.rowcount
+        for row in both:
+            rank = merged_rank(row["old_rank"], row["new_rank"])
+            if rank is None or rank == row["new_rank"]:
+                continue
+            dates = [d for d in (row["old_since"], row["new_since"]) if d]
+            cursor.execute(
+                "UPDATE adventure_wishlist SET top_rank=NULL WHERE discord_user_id=%s AND top_rank=%s",
+                (row["discord_user_id"], rank),
+            )
+            cursor.execute(
+                "UPDATE adventure_wishlist SET top_rank=%s, top_since=COALESCE(%s, CURRENT_TIMESTAMP) "
+                "WHERE discord_user_id=%s AND BINARY adventure=%s",
+                (rank, min(dates) if dates else None, row["discord_user_id"], new),
+            )
+        _compact_top_ranks(cursor, [row["discord_user_id"] for row in both])
         conn.commit()
         cursor.close()
         return {"moved": moved, "merged": merged}
+    finally:
+        conn.close()
+
+
+def _ranked_picks(cursor, discord_user_id: int) -> list[dict]:
+    """A player's Top 3 rows, best first. ``cursor`` must be a dictionary cursor."""
+    cursor.execute(
+        """SELECT adventure, top_rank, top_since FROM adventure_wishlist
+           WHERE discord_user_id=%s AND top_rank IS NOT NULL
+           ORDER BY top_rank""",
+        (discord_user_id,),
+    )
+    return cursor.fetchall()
+
+
+def _write_top_picks(cursor, discord_user_id: int, previous: list[dict], picks: list[str]) -> None:
+    """Store ``picks`` (best first) as ranks 1..n. Entries that stay in the Top 3 keep their ``top_since``."""
+    since = {row["adventure"]: row["top_since"] for row in previous}
+    # Clear first, so the unique (player, rank) key doesn't trip while ranks shuffle.
+    cursor.execute(
+        "UPDATE adventure_wishlist SET top_rank=NULL, top_since=NULL "
+        "WHERE discord_user_id=%s AND (top_rank IS NOT NULL OR top_since IS NOT NULL)",
+        (discord_user_id,),
+    )
+    for rank, adventure in enumerate(picks, start=1):
+        cursor.execute(
+            "UPDATE adventure_wishlist SET top_rank=%s, top_since=COALESCE(%s, CURRENT_TIMESTAMP) "
+            "WHERE discord_user_id=%s AND adventure=%s",
+            (rank, since.get(adventure), discord_user_id, adventure),
+        )
+
+
+def _compact_top_ranks(cursor, discord_user_ids: list[int]) -> None:
+    """Renumber each player's remaining picks 1..n, e.g. after their #1 was removed."""
+    for user_id in set(discord_user_ids):
+        previous = _ranked_picks(cursor, user_id)
+        if [row["top_rank"] for row in previous] != list(range(1, len(previous) + 1)):
+            _write_top_picks(cursor, user_id, previous, [row["adventure"] for row in previous])
+
+
+def set_adventure_wishlist_rank(discord_user_id: int, adventure: str, rank: int | None) -> list[str] | None:
+    """Put one of a player's requests at Top 3 ``rank`` (1-3), or back to "also interested" (None).
+
+    Picks at or below that rank move down one; a 4th drops to "also interested".
+    Returns the player's Top 3 afterwards, best first, or None if they hadn't requested ``adventure``.
+    """
+    adventure = adventure.strip()
+    conn = _connect()
+    try:
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            "SELECT 1 FROM adventure_wishlist WHERE discord_user_id=%s AND adventure=%s",
+            (discord_user_id, adventure),
+        )
+        if not cursor.fetchone():
+            cursor.close()
+            return None
+        previous = _ranked_picks(cursor, discord_user_id)
+        picks = reorder_top_picks([row["adventure"] for row in previous], adventure, rank)
+        _write_top_picks(cursor, discord_user_id, previous, picks)
+        conn.commit()
+        cursor.close()
+        return picks
     finally:
         conn.close()
 
@@ -1076,7 +1190,7 @@ def remove_adventure_wishlist_entries(
         cursor = conn.cursor(dictionary=True)
         if discord_user_ids is None:
             cursor.execute(
-                """SELECT discord_user_id, adventure, display_name, added_by, created_at
+                f"""SELECT {_WISHLIST_COLUMNS}
                    FROM adventure_wishlist
                    WHERE adventure=%s
                    ORDER BY display_name, created_at""",
@@ -1085,7 +1199,7 @@ def remove_adventure_wishlist_entries(
         else:
             placeholders = ",".join(["%s"] * len(discord_user_ids))
             cursor.execute(
-                f"""SELECT discord_user_id, adventure, display_name, added_by, created_at
+                f"""SELECT {_WISHLIST_COLUMNS}
                     FROM adventure_wishlist
                     WHERE adventure=%s AND discord_user_id IN ({placeholders})
                     ORDER BY display_name, created_at""",
@@ -1102,6 +1216,7 @@ def remove_adventure_wishlist_entries(
             f"DELETE FROM adventure_wishlist WHERE adventure=%s AND discord_user_id IN ({placeholders})",
             (adventure, *ids),
         )
+        _compact_top_ranks(cursor, ids)
         conn.commit()
         cursor.close()
         return rows

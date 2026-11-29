@@ -66,6 +66,46 @@
   </section>
 
   <section class="list">
+    <details class="played run-next" open>
+      <summary>
+        <h2>Run next <span class="count">{{ run_next|length }}</span></h2>
+        <span class="sub">Top 3 picks from players active in the last {{ weeks }} weeks</span>
+      </summary>
+      <form method="get" class="inline weeks">
+        <input type="hidden" name="view" value="{{ view }}">
+        <label>Active means a logged session in the last
+          <select name="weeks" data-autosubmit>
+            {% for w in weeks_choices %}<option value="{{ w }}" {% if w == weeks %}selected{% endif %}>{{ w }} weeks</option>{% endfor %}
+          </select>
+        </label>
+      </form>
+      {% if run_next %}
+      <ol class="run-next-list">
+        {% for r in run_next %}
+        {% set info = adventure_info.get(r.adventure) %}
+        <li>
+          <div class="rn-head">
+            <strong>{{ r.adventure }}</strong>
+            {% if info and info.hours %}<span class="badge">{{ info.hours }}h</span>{% endif %}
+            {% if info and info.tier %}<span class="badge">T{{ info.tier }}</span>{% endif %}
+            {% if info and info.prepped %}<span class="badge good">prepped</span>{% endif %}
+            {% if info and info.last_run %}<span class="badge accent">ran {{ info.last_run|date }}</span>{% endif %}
+            <button type="button" class="link" data-fill-adventure="{{ r.adventure }}">Add players…</button>
+          </div>
+          <div class="rn-people">
+            {% for p in r.top %}<span class="person-pill"><b>#{{ p.rank }}</b> {{ p.name }}{% if p.wait_days is not none %} <small>{{ p.wait_days }}d</small>{% endif %}</span>{% endfor %}
+            {% if r.also %}<span class="also">also: {% for p in r.also %}{{ p.name }}{% if not loop.last %}, {% endif %}{% endfor %}</span>{% endif %}
+            {% if r.inactive %}<span class="inactive" title="No logged session in the last {{ weeks }} weeks">inactive: {% for p in r.inactive %}{{ p.name }}{% if p.rank %} #{{ p.rank }}{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}</span>{% endif %}
+          </div>
+        </li>
+        {% endfor %}
+      </ol>
+      {% else %}
+      <p class="empty">No active player has a Top 3 pick yet. Set ranks in the By player view.</p>
+      {% endif %}
+      <p class="hint">Order: active players with it in their Top 3, then #1s, #2s, #3s, then active "also interested" players, then the longest wait (days in the Top 3). Activity comes from <code>/gotime</code>.</p>
+    </details>
+
     {% if played %}
     <details class="played" open>
       <summary>
@@ -145,7 +185,7 @@
           <input type="hidden" name="adventure" value="{{ a.adventure }}">
           <div class="people">
             {% for r in a.requesters %}
-            <label class="person"><input type="checkbox" name="user_id" value="{{ r.id }}"> {{ r.name }}</label>
+            <label class="person"><input type="checkbox" name="user_id" value="{{ r.id }}"> {% if r.rank %}<b class="rank">#{{ r.rank }}</b> {% endif %}{{ r.name }}</label>
             {% endfor %}
           </div>
           <div class="actions">
@@ -203,8 +243,18 @@
           <span class="count" title="requests">{{ p.adventures|length }}</span>
         </header>
         <ul class="player-adventures">
-          {% for adv in p.adventures %}
-          <li>
+          {% for pick in p.picks %}
+          {% set adv = pick.adventure %}
+          <li class="{{ 'ranked' if pick.rank else '' }}">
+            <form method="post" action="/rank" class="inline">
+              <input type="hidden" name="view" value="player">
+              <input type="hidden" name="adventure" value="{{ adv }}">
+              <input type="hidden" name="user_id" value="{{ p.discord_user_id }}">
+              <select name="rank" data-autosubmit aria-label="Top 3 rank for {{ adv }}">
+                <option value="" {% if not pick.rank %}selected{% endif %}>—</option>
+                {% for n in (1, 2, 3) %}<option value="{{ n }}" {% if pick.rank == n %}selected{% endif %}>#{{ n }}</option>{% endfor %}
+              </select>
+            </form>
             <span>{{ adv }}</span>
             <form method="post" action="/remove" class="inline">
               <input type="hidden" name="view" value="player">

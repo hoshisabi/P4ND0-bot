@@ -41,11 +41,14 @@ from web.wishlist_view import (
     EASTERN,
     build_adventure_rows,
     build_player_rows,
+    build_run_next,
     find_played_matches,
     picker_players,
 )
 
 HERE = Path(__file__).resolve().parent
+ACTIVE_WEEKS_CHOICES = (4, 6, 8, 12)
+DEFAULT_ACTIVE_WEEKS = 6
 LOCAL_HOSTS = ["127.0.0.1", "localhost"]
 templates = Jinja2Templates(directory=HERE / "templates")
 
@@ -130,10 +133,18 @@ def index(request: Request):
     entries = db.get_adventure_wishlist()
     recent = db.get_recent_warhorn_sessions(limit=8)
     members, members_error = discord_members.get_members()
+    logged = db.get_logged_session_players()
+    weeks = request.query_params.get("weeks", "")
+    weeks = int(weeks) if weeks.isdigit() and int(weeks) in ACTIVE_WEEKS_CHOICES else DEFAULT_ACTIVE_WEEKS
+    adventures = build_adventure_rows(entries, recent, get_catalog())
     return templates.TemplateResponse(request, "index.html", {
         "view": view,
-        "adventures": build_adventure_rows(entries, recent, get_catalog()),
-        "played": find_played_matches(entries, db.get_logged_session_players()),
+        "adventures": adventures,
+        "adventure_info": {row["adventure"]: row for row in adventures},
+        "run_next": build_run_next(entries, logged, weeks=weeks),
+        "weeks": weeks,
+        "weeks_choices": ACTIVE_WEEKS_CHOICES,
+        "played": find_played_matches(entries, logged),
         "players": build_player_rows(entries),
         "picker": picker_players(members, entries),
         "picked": set(_ids(request.query_params.get("picked", "").split(","))),
@@ -234,6 +245,25 @@ async def remove_played(request: Request):
     return _back(view, f"Removed {removed} played {'entry' if removed == 1 else 'entries'} from the wishlist.")
 
 
+async def rank(request: Request):
+    """Set one request's Top 3 rank (1-3), or clear it with an empty rank."""
+    form = await request.form()
+    view = _view(form)
+    adventure = (form.get("adventure") or "").strip()
+    user_ids = _ids([form.get("user_id") or ""])
+    raw_rank = (form.get("rank") or "").strip()
+    if not adventure or not user_ids or raw_rank not in ("", "1", "2", "3"):
+        return _back(view, "Pick a player, an adventure and a rank.", "err")
+    picks = await asyncio.to_thread(
+        db.set_adventure_wishlist_rank, user_ids[0], adventure, int(raw_rank) if raw_rank else None
+    )
+    if picks is None:
+        return _back(view, f"That player has no request for {adventure}.", "err")
+    name = _known_names(db.get_adventure_wishlist()).get(user_ids[0]) or f"user {user_ids[0]}"
+    listed = "; ".join(f"#{n} {adv}" for n, adv in enumerate(picks, start=1)) or "none"
+    return _back(view, f"Top 3 for {name}: {listed}.")
+
+
 async def rename(request: Request):
     form = await request.form()
     view = _view(form)
@@ -292,6 +322,7 @@ def create_app() -> Starlette:
             Route("/remove", remove, methods=["POST"]),
             Route("/remove-played", remove_played, methods=["POST"]),
             Route("/rename", rename, methods=["POST"]),
+            Route("/rank", rank, methods=["POST"]),
             Route("/members/refresh", refresh_members, methods=["POST"]),
             Mount("/static", StaticFiles(directory=HERE / "static"), name="static"),
         ],

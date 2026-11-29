@@ -3,6 +3,11 @@
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 
+  // --- selects that submit their form on change (rank pickers, activity window) ---
+  document.addEventListener("change", (event) => {
+    if (event.target.matches("select[data-autosubmit]")) event.target.form.submit();
+  });
+
   // --- confirm prompts on destructive buttons ---
   document.addEventListener("click", (event) => {
     const button = event.target.closest("[data-confirm]");
