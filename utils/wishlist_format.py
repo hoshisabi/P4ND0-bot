@@ -71,7 +71,8 @@ def build_player_wishlists(entries: list[dict]) -> list[dict]:
         newest = max(dated, key=lambda entry: entry["created_at"]) if dated else user_entries[-1]
         name = newest.get("display_name") or f"user {user_id}"
         adventures = sorted({entry["adventure"] for entry in user_entries}, key=str.casefold)
-        players.append({"discord_user_id": user_id, "display_name": name, "adventures": adventures})
+        ranks = {entry["adventure"]: entry["top_rank"] for entry in user_entries if entry.get("top_rank")}
+        players.append({"discord_user_id": user_id, "display_name": name, "adventures": adventures, "ranks": ranks})
 
     players.sort(key=lambda player: player["display_name"].casefold())
     return players
@@ -83,9 +84,46 @@ def format_player_wishlists(players: list[dict]) -> str:
 
     sections = []
     for player in players:
-        lines = "\n".join(f"• {adventure}" for adventure in player["adventures"])
+        ranks = player.get("ranks", {})
+        ordered = sorted(player["adventures"], key=lambda adventure: ranks.get(adventure, 9))
+        lines = "\n".join(
+            f"**#{ranks[adventure]}** {adventure}" if adventure in ranks else f"• {adventure}" for adventure in ordered
+        )
         sections.append(f"**{player['display_name']}**\n{lines}")
     return "\n\n".join(sections)
+
+
+def format_user_wishlist(entries: list[dict]) -> str:
+    """One player's list: their ranked Top 3, then everything else."""
+    if not entries:
+        return "*Nothing wishlisted yet.*"
+    ranked = sorted((e for e in entries if e.get("top_rank")), key=lambda e: e["top_rank"])
+    rest = sorted((e["adventure"] for e in entries if not e.get("top_rank")), key=str.casefold)
+    parts = []
+    if ranked:
+        parts.append("**Top 3**\n" + "\n".join(f"**#{e['top_rank']}** {e['adventure']}" for e in ranked))
+    if rest:
+        parts.append("**Also interested**\n" + "\n".join(f"• {adventure}" for adventure in rest))
+    return "\n\n".join(parts)
+
+
+def format_top_change(adventure: str, before: list[str], after: list[str], *, whose: str = "your") -> str:
+    """Confirmation for ``/wishlist top``: where ``adventure`` landed, what dropped out, and the new Top 3.
+
+    ``before`` and ``after`` are the player's Top 3, best first.
+    """
+    if adventure in after:
+        lines = [f"**{adventure}** is now {whose} #{after.index(adventure) + 1}."]
+    elif adventure in before:
+        lines = [f"Moved **{adventure}** out of {whose} Top 3; it's still on the wishlist."]
+    else:
+        lines = [f"**{adventure}** wasn't in {whose} Top 3."]
+    for dropped in before:
+        if dropped not in after and dropped != adventure:
+            lines.append(f"**{dropped}** moved down to also interested.")
+    picks = " · ".join(f"#{n} {name}" for n, name in enumerate(after, start=1)) or "none yet"
+    lines.append(f"{whose[:1].upper()}{whose[1:]} Top 3: {picks}")
+    return "\n".join(lines)
 
 
 def format_wishlist_catalog(catalog: list[dict]) -> str:

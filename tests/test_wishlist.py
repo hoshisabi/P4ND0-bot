@@ -280,3 +280,35 @@ def test_select_recent_past_sessions_limits_and_dedupes():
     recent = select_recent_past_sessions(nodes, limit=RECENT_WARHORN_COUNT, now=now)
 
     assert [session["name"] for session in recent] == ["Recent A", "Recent B", "Older duplicate"]
+
+
+def test_format_user_wishlist_shows_top_three_then_the_rest():
+    from utils.wishlist_format import format_user_wishlist
+
+    entries = [
+        {"adventure": "Zeta", "top_rank": None},
+        {"adventure": "Second", "top_rank": 2},
+        {"adventure": "Alpha", "top_rank": None},
+        {"adventure": "First", "top_rank": 1},
+    ]
+    assert format_user_wishlist(entries) == (
+        "**Top 3**\n**#1** First\n**#2** Second\n\n**Also interested**\n• Alpha\n• Zeta"
+    )
+    assert format_user_wishlist([]) == "*Nothing wishlisted yet.*"
+
+
+def test_format_top_change_reports_moves_and_drops():
+    from utils.wishlist_format import format_top_change
+
+    assert format_top_change("D", ["A", "B", "C"], ["D", "A", "B"]) == (
+        "**D** is now your #1.\n**C** moved down to also interested.\nYour Top 3: #1 D · #2 A · #3 B"
+    )
+    assert format_top_change("B", ["A", "B"], ["A"], whose="Ken's") == (
+        "Moved **B** out of Ken's Top 3; it's still on the wishlist.\nKen's Top 3: #1 A"
+    )
+    assert format_top_change("Z", [], []) == "**Z** wasn't in your Top 3.\nYour Top 3: none yet"
+
+
+def test_format_player_wishlists_lists_ranked_first():
+    players = [{"display_name": "Ken", "adventures": ["Alpha", "Beta", "Gamma"], "ranks": {"Gamma": 1}}]
+    assert format_player_wishlists(players) == "**Ken**\n**#1** Gamma\n• Alpha\n• Beta"

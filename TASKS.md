@@ -137,7 +137,8 @@ sign-up for everything. Some requests are also months old.
 - Each player has a ranked Top 3 (#1, #2, #3); every other entry is "also interested". Ranks stay 1..n with no gaps:
   setting a pick to a rank pushes the ones below it down, and a 4th falls back to "also interested".
 - Existing entries: when the columns are first added, each player's three oldest requests become #1-#3, with
-  `top_since` = `created_at` (changed 2026-11-29 from starting unranked). New requests after that start unranked.
+  `top_since` = `created_at` (changed 2026-11-29 from starting unranked). New requests take the next open slot,
+  so picks fill in request order; once a player has three, new requests are "also interested".
 - The web page runs the migration on startup (`db.migrate_wishlist_top_rank`), as well as the bot's `init_schema`.
 - Schema (owned here): `adventure_wishlist.top_rank` (NULL or 1-3, unique per player) and `top_since` (when the entry
   entered the Top 3; moving between #1-#3 keeps it). "Longest waiting" uses `top_since`, not `created_at`.
@@ -157,7 +158,9 @@ sign-up for everything. Some requests are also months old.
 - [x] Maintenance page: "Run next" section with the activity window, rank badges on requesters, set ranks in the
       by-player view. Loads against the live DB (12 adventures in Run next on 2026-11-29).
       The activity window resets to 6 weeks after any add/remove/rank action.
-- [ ] Discord: `/wishlist top <adventure> <rank>` for players, and show ranks in their own list.
+- [x] Discord: `/wishlist top adventure [rank]` (rank #1-#3, default #1, or "Take out of my Top 3"; autocomplete
+      lists the player's own requests with current ranks; admins can pass `player`). `/wishlist list` shows Top 3 then
+      also interested; `/wishlist add` says which slot a new request took. Needs a bot deploy to appear in Discord.
 - [ ] Open: age-out for active players' stale picks (e.g. a `confirmed_at` prompt), if the activity filter isn't enough.
 
 ---

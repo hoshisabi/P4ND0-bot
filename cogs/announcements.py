@@ -23,6 +23,7 @@ ABILITIES_TEXT = (
     "• `/schedule` — view upcoming Warhorn events\n"
     "• `/wishlist browse` — see adventures others requested\n"
     "• `/wishlist add` — join by number or request a new adventure\n"
+    "• `/wishlist top` — choose your Top 3, the requests that count most\n"
     "*Use `/help` for the full command list.*"
 )
 

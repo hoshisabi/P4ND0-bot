@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 import mysql.connector
 
 from utils.log import log
-from utils.wishlist_rank import initial_top_picks, merged_rank, reorder_top_picks
+from utils.wishlist_rank import TOP_PICKS, initial_top_picks, merged_rank, reorder_top_picks
 
 EASTERN = ZoneInfo("America/New_York")
 
@@ -978,18 +978,31 @@ def add_adventure_wishlist(
     display_name: str,
     added_by: int,
 ) -> bool:
-    """Request an adventure to be run. Returns True if newly added."""
+    """Request an adventure to be run. Returns True if newly added.
+
+    A new request takes the player's next open Top 3 slot, so picks fill in
+    request order; with three picks already, it is "also interested".
+    """
     adventure = adventure.strip()
     conn = _connect()
     try:
-        cursor = conn.cursor()
+        cursor = conn.cursor(dictionary=True)
         cursor.execute(
             """INSERT IGNORE INTO adventure_wishlist (discord_user_id, adventure, display_name, added_by)
                VALUES (%s, %s, %s, %s)""",
             (discord_user_id, adventure, display_name, added_by),
         )
-        conn.commit()
         added = cursor.rowcount == 1
+        if added:
+            _compact_top_ranks(cursor, [discord_user_id])
+            taken = len(_ranked_picks(cursor, discord_user_id))
+            if taken < TOP_PICKS:
+                cursor.execute(
+                    "UPDATE adventure_wishlist SET top_rank=%s, top_since=CURRENT_TIMESTAMP "
+                    "WHERE discord_user_id=%s AND adventure=%s",
+                    (taken + 1, discord_user_id, adventure),
+                )
+        conn.commit()
         cursor.close()
         return added
     finally:
