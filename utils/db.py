@@ -1000,7 +1000,7 @@ def remove_adventure_wishlist(discord_user_id: int, adventure: str) -> bool:
     adventure = adventure.strip()
     conn = _connect()
     try:
-        cursor = conn.cursor()
+        cursor = conn.cursor(dictionary=True)  # _compact_top_ranks reads rows by column name
         cursor.execute(
             "DELETE FROM adventure_wishlist WHERE discord_user_id=%s AND adventure=%s",
             (discord_user_id, adventure),
