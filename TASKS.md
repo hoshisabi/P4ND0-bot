@@ -112,6 +112,11 @@ adding means typing names, and trimming or fixing other players' entries takes o
 - [x] Remove selected players or everyone from an adventure; remove single entries from the player view.
 - [x] Rename/merge an adventure (`db.rename_adventure_wishlist`); one-click "use catalog name" and "merge into"
       for names that resolve to the same adventure.
+- [x] Players stay checked after Add, for adding the same group to each adventure in a series.
+- [x] Catalog suggestions (page and Discord autocomplete) include ranges that cover 2 hours (`1-5`, `2-4`), and a code's
+      number parts match on their own (`07-02` finds `DDAL07-02`). The page has an "Only suggest catalog adventures
+      that fit 2 hours" checkbox, on by default; unchecked shows any length. Decided 2026-11-29: the 2-hour limit
+      isn't absolute because Saturday sessions may offer 4 hours. Discord autocomplete stays at 2 hours for now.
 
 **Next:**
 - [ ] Use it for a few weeks, note what's still clunky.

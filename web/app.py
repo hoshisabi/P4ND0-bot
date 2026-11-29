@@ -31,6 +31,7 @@ from utils.adventure_catalog import (
     resolve_adventure_name,
     set_catalog,
     suggest_adventures,
+    SUGGESTED_HOURS,
 )
 from utils.log import log
 from utils.warhorn_api import parse_warhorn_dt
@@ -156,6 +157,7 @@ def suggest(request: Request):
         wishlist_names=wishlist_names,
         recent=_recent_choices(db.get_recent_warhorn_sessions(limit=8)),
         catalog=get_catalog(),
+        session_hours=None if request.query_params.get("any_length") == "1" else SUGGESTED_HOURS,
     )
     return JSONResponse([{"label": label, "value": value} for label, value in pairs])
 

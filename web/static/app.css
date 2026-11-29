@@ -188,3 +188,4 @@ button:disabled { opacity: .5; cursor: default; }
   .played td.check { grid-row: span 4; }
   .played .when { width: auto; }
 }
+.inline-check { display: flex; align-items: center; gap: .4rem; margin: -.5rem 0 .9rem; font-size: .9rem; }

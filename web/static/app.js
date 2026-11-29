@@ -12,6 +12,7 @@
   // --- adventure suggestions ---
   const input = $("#adventure-input");
   const list = $("#suggestions");
+  const fitsTwoHours = $("#fits-2h");
   let timer = null;
   let active = -1;
 
@@ -19,7 +20,8 @@
   const choose = (value) => { input.value = value; hide(); };
 
   async function load() {
-    const response = await fetch(`/api/suggest?q=${encodeURIComponent(input.value)}`);
+    const anyLength = fitsTwoHours.checked ? "" : "&any_length=1";
+    const response = await fetch(`/api/suggest?q=${encodeURIComponent(input.value)}${anyLength}`);
     if (!response.ok) return hide();
     const items = await response.json();
     list.replaceChildren(...items.map(({ label, value }) => {
@@ -35,6 +37,7 @@
 
   input.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(load, 150); });
   input.addEventListener("focus", load);
+  fitsTwoHours.addEventListener("change", () => input.focus());
   input.addEventListener("blur", () => setTimeout(hide, 100));
   input.addEventListener("keydown", (event) => {
     const items = $$("li", list);
