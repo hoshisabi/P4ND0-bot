@@ -14,107 +14,114 @@
     if (button && !confirm(button.dataset.confirm)) event.preventDefault();
   });
 
-  // --- adventure suggestions ---
-  const input = $("#adventure-input");
-  const list = $("#suggestions");
-  const fitsTwoHours = $("#fits-2h");
-  let timer = null;
-  let active = -1;
+  // Wishlist tab only: the add form and its player picker.
+  if ($("#add-panel")) {
+    // --- adventure suggestions ---
+    const input = $("#adventure-input");
+    const list = $("#suggestions");
+    const fitsTwoHours = $("#fits-2h");
+    let timer = null;
+    let active = -1;
 
-  const hide = () => { list.hidden = true; active = -1; };
-  const choose = (value) => { input.value = value; hide(); };
+    const hide = () => { list.hidden = true; active = -1; };
+    const choose = (value) => { input.value = value; hide(); };
 
-  async function load() {
-    const anyLength = fitsTwoHours.checked ? "" : "&any_length=1";
-    const response = await fetch(`/api/suggest?q=${encodeURIComponent(input.value)}${anyLength}`);
-    if (!response.ok) return hide();
-    const items = await response.json();
-    list.replaceChildren(...items.map(({ label, value }) => {
-      const li = document.createElement("li");
-      li.textContent = label;
-      li.dataset.value = value;
-      li.addEventListener("mousedown", (e) => { e.preventDefault(); choose(value); });
-      return li;
-    }));
-    active = -1;
-    list.hidden = items.length === 0;
+    async function load() {
+      const anyLength = fitsTwoHours.checked ? "" : "&any_length=1";
+      const response = await fetch(`/api/suggest?q=${encodeURIComponent(input.value)}${anyLength}`);
+      if (!response.ok) return hide();
+      const items = await response.json();
+      list.replaceChildren(...items.map(({ label, value }) => {
+        const li = document.createElement("li");
+        li.textContent = label;
+        li.dataset.value = value;
+        li.addEventListener("mousedown", (e) => { e.preventDefault(); choose(value); });
+        return li;
+      }));
+      active = -1;
+      list.hidden = items.length === 0;
+    }
+
+    input.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(load, 150); });
+    input.addEventListener("focus", load);
+    fitsTwoHours.addEventListener("change", () => input.focus());
+    input.addEventListener("blur", () => setTimeout(hide, 100));
+    input.addEventListener("keydown", (event) => {
+      const items = $$("li", list);
+      if (list.hidden || !items.length) return;
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        active = (active + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
+        items.forEach((li, i) => li.classList.toggle("active", i === active));
+        items[active].scrollIntoView({ block: "nearest" });
+      } else if (event.key === "Enter" && active >= 0) {
+        event.preventDefault();
+        choose(items[active].dataset.value);
+      } else if (event.key === "Escape") {
+        hide();
+      }
+    });
+
+    // --- player picker ---
+    const picker = $("#picker");
+    const pickedCount = $("#picked-count");
+    const updateCount = () => {
+      const n = $$("input:checked", picker).length;
+      pickedCount.textContent = n ? `(${n} selected)` : "";
+      $$("label", picker).forEach((label) => label.classList.toggle("checked", label.firstElementChild.checked));
+    };
+    picker.addEventListener("change", updateCount);
+    updateCount();
+    $("#player-filter").addEventListener("input", (event) => {
+      const q = event.target.value.trim().toLowerCase();
+      $$("label", picker).forEach((label) => { label.hidden = q && !label.dataset.name.includes(q); });
+    });
+    $("#clear-picks").addEventListener("click", () => {
+      $$("input:checked", picker).forEach((box) => { box.checked = false; });
+      updateCount();
+    });
+
+    const focusAddForm = () => {
+      $("#add-panel").scrollIntoView({ behavior: "smooth", block: "start" });
+    };
+    document.addEventListener("click", (event) => {
+      const fillAdventure = event.target.closest("[data-fill-adventure]");
+      if (fillAdventure) {
+        input.value = fillAdventure.dataset.fillAdventure;
+        focusAddForm();
+        $("#player-filter").focus({ preventScroll: true });
+      }
+      const fillPlayer = event.target.closest("[data-fill-player]");
+      if (fillPlayer) {
+        const box = $(`input[value="${fillPlayer.dataset.fillPlayer}"]`, picker);
+        if (box) { box.checked = true; updateCount(); }
+        focusAddForm();
+        input.focus({ preventScroll: true });
+      }
+    });
+    // Arriving from Plan with an adventure filled in: go straight to picking players.
+    if (input.value) $("#player-filter").focus();
   }
 
-  input.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(load, 150); });
-  input.addEventListener("focus", load);
-  fitsTwoHours.addEventListener("change", () => input.focus());
-  input.addEventListener("blur", () => setTimeout(hide, 100));
-  input.addEventListener("keydown", (event) => {
-    const items = $$("li", list);
-    if (list.hidden || !items.length) return;
-    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-      event.preventDefault();
-      active = (active + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
-      items.forEach((li, i) => li.classList.toggle("active", i === active));
-      items[active].scrollIntoView({ block: "nearest" });
-    } else if (event.key === "Enter" && active >= 0) {
-      event.preventDefault();
-      choose(items[active].dataset.value);
-    } else if (event.key === "Escape") {
-      hide();
-    }
-  });
-
-  // --- player picker ---
-  const picker = $("#picker");
-  const pickedCount = $("#picked-count");
-  const updateCount = () => {
-    const n = $$("input:checked", picker).length;
-    pickedCount.textContent = n ? `(${n} selected)` : "";
-    $$("label", picker).forEach((label) => label.classList.toggle("checked", label.firstElementChild.checked));
-  };
-  picker.addEventListener("change", updateCount);
-  updateCount();
-  $("#player-filter").addEventListener("input", (event) => {
-    const q = event.target.value.trim().toLowerCase();
-    $$("label", picker).forEach((label) => { label.hidden = q && !label.dataset.name.includes(q); });
-  });
-  $("#clear-picks").addEventListener("click", () => {
-    $$("input:checked", picker).forEach((box) => { box.checked = false; });
-    updateCount();
-  });
-
-  const focusAddForm = () => {
-    $("#add-panel").scrollIntoView({ behavior: "smooth", block: "start" });
-  };
-  document.addEventListener("click", (event) => {
-    const fillAdventure = event.target.closest("[data-fill-adventure]");
-    if (fillAdventure) {
-      input.value = fillAdventure.dataset.fillAdventure;
-      focusAddForm();
-      $("#player-filter").focus({ preventScroll: true });
-    }
-    const fillPlayer = event.target.closest("[data-fill-player]");
-    if (fillPlayer) {
-      const box = $(`input[value="${fillPlayer.dataset.fillPlayer}"]`, picker);
-      if (box) { box.checked = true; updateCount(); }
-      focusAddForm();
-      input.focus({ preventScroll: true });
-    }
-  });
-
-  // --- list filters ---
-  const listFilter = $("#list-filter");
-  let mode = "all";
-  const applyFilters = () => {
-    const q = listFilter.value.trim().toLowerCase();
-    $$(".list .row").forEach((row) => {
-      const textOk = !q || row.dataset.search.includes(q);
-      const modeOk = mode === "all" || row.dataset[mode] === "1";
-      row.hidden = !(textOk && modeOk);
-    });
-  };
-  listFilter.addEventListener("input", applyFilters);
-  $$("#row-filters button").forEach((button) => button.addEventListener("click", () => {
-    mode = button.dataset.filter;
-    $$("#row-filters button").forEach((b) => b.setAttribute("aria-pressed", String(b === button)));
-    applyFilters();
-  }));
+  if ($("#list-filter")) {
+    // --- list filters ---
+    const listFilter = $("#list-filter");
+    let mode = "all";
+    const applyFilters = () => {
+      const q = listFilter.value.trim().toLowerCase();
+      $$(".list .row").forEach((row) => {
+        const textOk = !q || row.dataset.search.includes(q);
+        const modeOk = mode === "all" || row.dataset[mode] === "1";
+        row.hidden = !(textOk && modeOk);
+      });
+    };
+    listFilter.addEventListener("input", applyFilters);
+    $$("#row-filters button").forEach((button) => button.addEventListener("click", () => {
+      mode = button.dataset.filter;
+      $$("#row-filters button").forEach((b) => b.setAttribute("aria-pressed", String(b === button)));
+      applyFilters();
+    }));
+  }
 
   // --- "Played it" checkboxes ---
   const playedForm = $("#played-form");

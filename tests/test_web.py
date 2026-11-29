@@ -159,10 +159,18 @@ def client(monkeypatch):
 
 def test_index_renders_both_views(client):
     http, _ = client
-    page = http.get("/")
+    page = http.get("/?tab=wishlist")
     assert page.status_code == 200
     assert "PS-DC-PUB-15 Spider Hunt" in page.text and "Cara" in page.text
-    assert "Bob" in http.get("/?view=player").text
+    assert "Bob" in http.get("/?tab=wishlist&view=player").text
+
+
+def test_index_defaults_to_plan_and_keeps_tab_after_actions(client):
+    http, _ = client
+    page = http.get("/").text
+    assert "Run next" in page and 'id="add-panel"' not in page
+    response = http.post("/remove", data={"tab": "cleanup", "weeks": "8", "adventure": "PS-DC-PUB-15 Spider Hunt", "user_id": "2"})
+    assert "tab=cleanup" in response.headers["location"] and "weeks=8" in response.headers["location"]
 
 
 def test_add_resolves_catalog_name_and_skips_existing(client):
@@ -189,7 +197,7 @@ def test_remove_without_selection_deletes_nothing(client):
 
 def test_played_section_and_remove_played(client):
     http, state = client
-    page = http.get("/").text
+    page = http.get("/?tab=cleanup").text
     assert "Played it" in page
     assert 'value="2:PS-DC-PUB-15 Spider Hunt" checked' in page
 

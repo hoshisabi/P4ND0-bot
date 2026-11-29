@@ -113,6 +113,9 @@ adding means typing names, and trimming or fixing other players' entries takes o
 - [x] Rename/merge an adventure (`db.rename_adventure_wishlist`); one-click "use catalog name" and "merge into"
       for names that resolve to the same adventure.
 - [x] Players stay checked after Add, for adding the same group to each adventure in a series.
+- [x] Page split into three tabs (2026-11-29): Plan (Run next, the default), Clean up (Played it, names to fix),
+      Wishlist (add form, by adventure / by player, ranks). Tabs across the top, not a left rail, because the
+      Wishlist tab uses the left column for the add form. Every form posts the tab, view and activity window back.
 - [x] Catalog suggestions (page and Discord autocomplete) include ranges that cover 2 hours (`1-5`, `2-4`), and a code's
       number parts match on their own (`07-02` finds `DDAL07-02`). The page has an "Only suggest catalog adventures
       that fit 2 hours" checkbox, on by default; unchecked shows any length. Decided 2026-11-29: the 2-hour limit

@@ -7,6 +7,82 @@
   <link rel="stylesheet" href="/static/app.css?v={{ asset_version() }}">
 </head>
 <body>
+{# Hidden fields that bring every form back to the same tab, list view and activity window. #}
+{% macro nav_fields() -%}
+  <input type="hidden" name="tab" value="{{ tab }}">
+  <input type="hidden" name="view" value="{{ view }}">
+  <input type="hidden" name="weeks" value="{{ weeks }}">
+{%- endmacro %}
+
+{% macro adventure_row(a) %}
+      {% set cleanup = (not a.in_catalog) or a.suggested_name or a.duplicates %}
+      <article class="row" data-search="{{ a.adventure|lower }} {% for r in a.requesters %}{{ r.name|lower }} {% endfor %}"
+               data-ran="{{ 1 if a.last_run else 0 }}">
+        <header>
+          <h3>{{ a.adventure }}</h3>
+          <span class="count" title="requests">{{ a.requesters|length }}</span>
+        </header>
+        <p class="badges">
+          {% if a.hours %}<span class="badge">{{ a.hours }}h</span>{% endif %}
+          {% if a.tier %}<span class="badge">T{{ a.tier }}</span>{% endif %}
+          {% if a.prepped %}<span class="badge good">prepped</span>{% endif %}
+          {% if a.last_run %}<span class="badge accent">ran {{ a.last_run|date }}</span>{% endif %}
+          {% if not a.in_catalog and not a.suggested_name %}<span class="badge warn">not in catalog</span>{% endif %}
+          {% if a.first_added %}<small>requested since {{ a.first_added|date }}</small>{% endif %}
+        </p>
+
+        <form method="post" action="/remove" class="requesters">
+          {{ nav_fields() }}
+          <input type="hidden" name="adventure" value="{{ a.adventure }}">
+          <div class="people">
+            {% for r in a.requesters %}
+            <label class="person"><input type="checkbox" name="user_id" value="{{ r.id }}"> {% if r.rank %}<b class="rank">#{{ r.rank }}</b> {% endif %}{{ r.name }}</label>
+            {% endfor %}
+          </div>
+          <div class="actions">
+            <button type="submit">Remove selected</button>
+            <button type="submit" name="everyone" value="1" class="danger"
+                    data-confirm="Remove all {{ a.requesters|length }} requests for {{ a.adventure }}?">Remove everyone</button>
+            {% if tab == 'wishlist' %}
+            <button type="button" data-fill-adventure="{{ a.adventure }}">Add players…</button>
+            {% endif %}
+          </div>
+        </form>
+
+        {% if a.suggested_name or a.duplicates %}
+        <div class="fixes">
+          {% if a.suggested_name %}
+          <form method="post" action="/rename" class="inline">
+            {{ nav_fields() }}
+            <input type="hidden" name="old" value="{{ a.adventure }}">
+            <input type="hidden" name="new" value="{{ a.suggested_name }}">
+            <button type="submit" class="fix">Use catalog name: {{ a.suggested_name }}</button>
+          </form>
+          {% endif %}
+          {% for d in a.duplicates %}
+          <form method="post" action="/rename" class="inline">
+            {{ nav_fields() }}
+            <input type="hidden" name="old" value="{{ a.adventure }}">
+            <input type="hidden" name="new" value="{{ d }}">
+            <button type="submit" class="fix" data-confirm="Move every request for “{{ a.adventure }}” to “{{ d }}”?">Merge into: {{ d }}</button>
+          </form>
+          {% endfor %}
+        </div>
+        {% endif %}
+
+        <details>
+          <summary>Rename or merge</summary>
+          <form method="post" action="/rename" class="inline rename">
+            {{ nav_fields() }}
+            <input type="hidden" name="old" value="{{ a.adventure }}">
+            <input name="new" value="{{ a.adventure }}" list="adventure-names" required>
+            <button type="submit">Rename</button>
+          </form>
+          <small>Renaming to a name already on the list merges the two; players on both keep one request.</small>
+        </details>
+      </article>
+{% endmacro %}
+
 <header class="top">
   <div>
     <h1>Adventure Wishlist</h1>
@@ -18,17 +94,127 @@
   <p class="live">Live bot database · local only</p>
 </header>
 
+<nav class="sections" aria-label="Activities">
+  <a href="/?tab=plan&weeks={{ weeks }}" {% if tab == 'plan' %}aria-current="page"{% endif %}>
+    Plan <span class="count">{{ run_next|length }}</span><small>what to run next</small></a>
+  <a href="/?tab=cleanup&weeks={{ weeks }}" {% if tab == 'cleanup' %}aria-current="page"{% endif %}>
+    Clean up <span class="count {{ 'warn' if cleanup_count else '' }}">{{ cleanup_count }}</span><small>played, misnamed, duplicates</small></a>
+  <a href="/?tab=wishlist&view={{ view }}&weeks={{ weeks }}" {% if tab == 'wishlist' %}aria-current="page"{% endif %}>
+    Wishlist <span class="count">{{ entry_count }}</span><small>add, rank, remove</small></a>
+</nav>
+
 {% if msg %}<div class="flash {{ kind }}" role="status">{{ msg }}</div>{% endif %}
 
+{% if tab == 'plan' %}
+<main class="single">
+  <section class="sheet">
+    <div class="sheet-head">
+      <h2>Run next</h2>
+      <form method="get" class="inline weeks">
+        <input type="hidden" name="tab" value="plan">
+        <label>Top 3 picks from players with a logged session in the last
+          <select name="weeks" data-autosubmit>
+            {% for w in weeks_choices %}<option value="{{ w }}" {% if w == weeks %}selected{% endif %}>{{ w }} weeks</option>{% endfor %}
+          </select>
+        </label>
+      </form>
+    </div>
+    {% if run_next %}
+    <ol class="run-next-list">
+      {% for r in run_next %}
+      {% set info = adventure_info.get(r.adventure) %}
+      <li>
+        <div class="rn-head">
+          <strong>{{ r.adventure }}</strong>
+          {% if info and info.hours %}<span class="badge">{{ info.hours }}h</span>{% endif %}
+          {% if info and info.tier %}<span class="badge">T{{ info.tier }}</span>{% endif %}
+          {% if info and info.prepped %}<span class="badge good">prepped</span>{% endif %}
+          {% if info and info.last_run %}<span class="badge accent">ran {{ info.last_run|date }}</span>{% endif %}
+          <a class="link" href="/?tab=wishlist&weeks={{ weeks }}&adventure={{ r.adventure|urlencode }}">Add players…</a>
+        </div>
+        <div class="rn-people">
+          {% for p in r.top %}<span class="person-pill"><b>#{{ p.rank }}</b> {{ p.name }}{% if p.wait_days is not none %} <small>{{ p.wait_days }}d</small>{% endif %}</span>{% endfor %}
+          {% if r.also %}<span class="also">also: {% for p in r.also %}{{ p.name }}{% if not loop.last %}, {% endif %}{% endfor %}</span>{% endif %}
+          {% if r.inactive %}<span class="inactive" title="No logged session in the last {{ weeks }} weeks">inactive: {% for p in r.inactive %}{{ p.name }}{% if p.rank %} #{{ p.rank }}{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}</span>{% endif %}
+        </div>
+      </li>
+      {% endfor %}
+    </ol>
+    {% else %}
+    <p class="empty">No active player has a Top 3 pick yet. Set ranks under Wishlist → By player.</p>
+    {% endif %}
+    <p class="hint">Order: active players with it in their Top 3, then #1s, #2s, #3s, then active "also interested" players, then the longest wait (days in the Top 3). Activity comes from <code>/gotime</code>.</p>
+  </section>
+</main>
+
+{% elif tab == 'cleanup' %}
+<main class="single">
+  <section class="sheet played">
+    <div class="sheet-head">
+      <h2>Played it <span class="count">{{ played|length }}</span></h2>
+      <span class="sub">wishlisted adventures these players have since played</span>
+    </div>
+    {% if played %}
+    <form method="post" action="/remove-played" id="played-form">
+      {{ nav_fields() }}
+      <table>
+        <thead>
+          <tr><th class="check"></th><th>Player</th><th>Adventure</th><th class="when">Played</th><th class="when">Requested</th></tr>
+        </thead>
+        <tbody>
+          {% for m in played %}
+          <tr class="{{ '' if m.checked else 'after' }}">
+            <td class="check"><input type="checkbox" name="entry" value="{{ m.user_id }}:{{ m.adventure }}" {% if m.checked %}checked{% endif %}
+                       aria-label="Remove {{ m.adventure }} for {{ m.name }}"></td>
+            <td>{{ m.name }}</td>
+            <td>{{ m.adventure }}{% if m.session_name != m.adventure %}<small>Session: {{ m.session_name }}</small>{% endif %}</td>
+            <td class="when">{{ m.played_at|shortdate }}</td>
+            <td class="when">{{ m.requested_at|shortdate }}{% if not m.checked %}<span class="badge warn">after playing</span>{% endif %}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      <div class="played-footer">
+        <p class="hint">
+          From <code>/gotime</code>: only sessions where it ran, and players in voice at that moment.
+          Rows requested after playing start unchecked; they may be replay requests.
+        </p>
+        <div class="actions">
+          <button type="button" data-check-all="true">Check all</button>
+          <button type="button" data-check-all="false">Uncheck all</button>
+          <button type="submit" class="danger" id="remove-played"
+                  data-confirm="Remove the checked entries from the wishlist?">Remove checked</button>
+        </div>
+      </div>
+    </form>
+    {% else %}
+    <p class="empty">Nobody has played anything on their wishlist since requesting it.</p>
+    {% endif %}
+  </section>
+
+  <section class="sheet-group">
+    <div class="sheet-head">
+      <h2>Names to fix <span class="count">{{ needs_fix|length }}</span></h2>
+      <span class="sub">not in the catalog, spelled differently from it, or the same adventure under two names</span>
+    </div>
+    {% for a in needs_fix %}
+      {{ adventure_row(a) }}
+    {% else %}
+      <p class="empty">Every requested adventure matches the catalog.</p>
+    {% endfor %}
+  </section>
+</main>
+
+{% else %}
 <main>
   <section class="panel" id="add-panel">
     <h2>Add a request</h2>
     <form method="post" action="/add" id="add-form" autocomplete="off">
-      <input type="hidden" name="view" value="{{ view }}">
+      {{ nav_fields() }}
       <label class="field">
         <span>Adventure</span>
         <div class="combo">
-          <input name="adventure" id="adventure-input" placeholder="Name or code, e.g. PS-DC-PUB-15 or spider hunt" required>
+          <input name="adventure" id="adventure-input" value="{{ prefill_adventure }}" placeholder="Name or code, e.g. PS-DC-PUB-15 or spider hunt" required>
           <ul class="suggestions" id="suggestions" hidden></ul>
         </div>
       </label>
@@ -51,7 +237,7 @@
       </div>
     </form>
     <form method="post" action="/members/refresh" class="inline">
-      <input type="hidden" name="view" value="{{ view }}">
+      {{ nav_fields() }}
       <button type="submit" class="link">Reload Discord members</button>
     </form>
 
@@ -66,174 +252,26 @@
   </section>
 
   <section class="list">
-    <details class="played run-next" open>
-      <summary>
-        <h2>Run next <span class="count">{{ run_next|length }}</span></h2>
-        <span class="sub">Top 3 picks from players active in the last {{ weeks }} weeks</span>
-      </summary>
-      <form method="get" class="inline weeks">
-        <input type="hidden" name="view" value="{{ view }}">
-        <label>Active means a logged session in the last
-          <select name="weeks" data-autosubmit>
-            {% for w in weeks_choices %}<option value="{{ w }}" {% if w == weeks %}selected{% endif %}>{{ w }} weeks</option>{% endfor %}
-          </select>
-        </label>
-      </form>
-      {% if run_next %}
-      <ol class="run-next-list">
-        {% for r in run_next %}
-        {% set info = adventure_info.get(r.adventure) %}
-        <li>
-          <div class="rn-head">
-            <strong>{{ r.adventure }}</strong>
-            {% if info and info.hours %}<span class="badge">{{ info.hours }}h</span>{% endif %}
-            {% if info and info.tier %}<span class="badge">T{{ info.tier }}</span>{% endif %}
-            {% if info and info.prepped %}<span class="badge good">prepped</span>{% endif %}
-            {% if info and info.last_run %}<span class="badge accent">ran {{ info.last_run|date }}</span>{% endif %}
-            <button type="button" class="link" data-fill-adventure="{{ r.adventure }}">Add players…</button>
-          </div>
-          <div class="rn-people">
-            {% for p in r.top %}<span class="person-pill"><b>#{{ p.rank }}</b> {{ p.name }}{% if p.wait_days is not none %} <small>{{ p.wait_days }}d</small>{% endif %}</span>{% endfor %}
-            {% if r.also %}<span class="also">also: {% for p in r.also %}{{ p.name }}{% if not loop.last %}, {% endif %}{% endfor %}</span>{% endif %}
-            {% if r.inactive %}<span class="inactive" title="No logged session in the last {{ weeks }} weeks">inactive: {% for p in r.inactive %}{{ p.name }}{% if p.rank %} #{{ p.rank }}{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}</span>{% endif %}
-          </div>
-        </li>
-        {% endfor %}
-      </ol>
-      {% else %}
-      <p class="empty">No active player has a Top 3 pick yet. Set ranks in the By player view.</p>
-      {% endif %}
-      <p class="hint">Order: active players with it in their Top 3, then #1s, #2s, #3s, then active "also interested" players, then the longest wait (days in the Top 3). Activity comes from <code>/gotime</code>.</p>
-    </details>
-
-    {% if played %}
-    <details class="played" open>
-      <summary>
-        <h2>Played it <span class="count">{{ played|length }}</span></h2>
-        <span class="sub">wishlisted adventures these players have since played</span>
-      </summary>
-      <form method="post" action="/remove-played" id="played-form">
-        <input type="hidden" name="view" value="{{ view }}">
-        <table>
-          <thead>
-            <tr><th class="check"></th><th>Player</th><th>Adventure</th><th class="when">Played</th><th class="when">Requested</th></tr>
-          </thead>
-          <tbody>
-            {% for m in played %}
-            <tr class="{{ '' if m.checked else 'after' }}">
-              <td class="check"><input type="checkbox" name="entry" value="{{ m.user_id }}:{{ m.adventure }}" {% if m.checked %}checked{% endif %}
-                         aria-label="Remove {{ m.adventure }} for {{ m.name }}"></td>
-              <td>{{ m.name }}</td>
-              <td>{{ m.adventure }}{% if m.session_name != m.adventure %}<small>Session: {{ m.session_name }}</small>{% endif %}</td>
-              <td class="when">{{ m.played_at|shortdate }}</td>
-              <td class="when">{{ m.requested_at|shortdate }}{% if not m.checked %}<span class="badge warn">after playing</span>{% endif %}</td>
-            </tr>
-            {% endfor %}
-          </tbody>
-        </table>
-        <div class="played-footer">
-          <p class="hint">
-            From <code>/gotime</code>: only sessions where it ran, and players in voice at that moment.
-            Rows requested after playing start unchecked; they may be replay requests.
-          </p>
-          <div class="actions">
-            <button type="button" data-check-all="true">Check all</button>
-            <button type="button" data-check-all="false">Uncheck all</button>
-            <button type="submit" class="danger" id="remove-played"
-                    data-confirm="Remove the checked entries from the wishlist?">Remove checked</button>
-          </div>
-        </div>
-      </form>
-    </details>
-    {% endif %}
-
     <div class="toolbar">
       <nav class="tabs">
-        <a href="/?view=adventure" {% if view == 'adventure' %}aria-current="page"{% endif %}>By adventure</a>
-        <a href="/?view=player" {% if view == 'player' %}aria-current="page"{% endif %}>By player</a>
+        <a href="/?tab=wishlist&view=adventure&weeks={{ weeks }}" {% if view == 'adventure' %}aria-current="page"{% endif %}>By adventure</a>
+        <a href="/?tab=wishlist&view=player&weeks={{ weeks }}" {% if view == 'player' %}aria-current="page"{% endif %}>By player</a>
       </nav>
       <input type="search" id="list-filter" placeholder="Filter adventures or players">
       {% if view == 'adventure' %}
       <div class="chips" id="row-filters">
         <button type="button" data-filter="all" aria-pressed="true">All</button>
         <button type="button" data-filter="ran" aria-pressed="false">Ran recently</button>
-        <button type="button" data-filter="cleanup" aria-pressed="false">Needs cleanup</button>
       </div>
       {% endif %}
     </div>
 
     {% if view == 'adventure' %}
       {% for a in adventures %}
-      {% set cleanup = (not a.in_catalog) or a.suggested_name or a.duplicates %}
-      <article class="row" data-search="{{ a.adventure|lower }} {% for r in a.requesters %}{{ r.name|lower }} {% endfor %}"
-               data-ran="{{ 1 if a.last_run else 0 }}" data-cleanup="{{ 1 if cleanup else 0 }}">
-        <header>
-          <h3>{{ a.adventure }}</h3>
-          <span class="count" title="requests">{{ a.requesters|length }}</span>
-        </header>
-        <p class="badges">
-          {% if a.hours %}<span class="badge">{{ a.hours }}h</span>{% endif %}
-          {% if a.tier %}<span class="badge">T{{ a.tier }}</span>{% endif %}
-          {% if a.prepped %}<span class="badge good">prepped</span>{% endif %}
-          {% if a.last_run %}<span class="badge accent">ran {{ a.last_run|date }}</span>{% endif %}
-          {% if not a.in_catalog and not a.suggested_name %}<span class="badge warn">not in catalog</span>{% endif %}
-          {% if a.first_added %}<small>requested since {{ a.first_added|date }}</small>{% endif %}
-        </p>
-
-        <form method="post" action="/remove" class="requesters">
-          <input type="hidden" name="view" value="adventure">
-          <input type="hidden" name="adventure" value="{{ a.adventure }}">
-          <div class="people">
-            {% for r in a.requesters %}
-            <label class="person"><input type="checkbox" name="user_id" value="{{ r.id }}"> {% if r.rank %}<b class="rank">#{{ r.rank }}</b> {% endif %}{{ r.name }}</label>
-            {% endfor %}
-          </div>
-          <div class="actions">
-            <button type="submit">Remove selected</button>
-            <button type="submit" name="everyone" value="1" class="danger"
-                    data-confirm="Remove all {{ a.requesters|length }} requests for {{ a.adventure }}?">Remove everyone</button>
-            <button type="button" data-fill-adventure="{{ a.adventure }}">Add players…</button>
-          </div>
-        </form>
-
-        {% if a.suggested_name or a.duplicates %}
-        <div class="fixes">
-          {% if a.suggested_name %}
-          <form method="post" action="/rename" class="inline">
-            <input type="hidden" name="view" value="adventure">
-            <input type="hidden" name="old" value="{{ a.adventure }}">
-            <input type="hidden" name="new" value="{{ a.suggested_name }}">
-            <button type="submit" class="fix">Use catalog name: {{ a.suggested_name }}</button>
-          </form>
-          {% endif %}
-          {% for d in a.duplicates %}
-          <form method="post" action="/rename" class="inline">
-            <input type="hidden" name="view" value="adventure">
-            <input type="hidden" name="old" value="{{ a.adventure }}">
-            <input type="hidden" name="new" value="{{ d }}">
-            <button type="submit" class="fix" data-confirm="Move every request for “{{ a.adventure }}” to “{{ d }}”?">Merge into: {{ d }}</button>
-          </form>
-          {% endfor %}
-        </div>
-        {% endif %}
-
-        <details>
-          <summary>Rename or merge</summary>
-          <form method="post" action="/rename" class="inline rename">
-            <input type="hidden" name="view" value="adventure">
-            <input type="hidden" name="old" value="{{ a.adventure }}">
-            <input name="new" value="{{ a.adventure }}" list="adventure-names" required>
-            <button type="submit">Rename</button>
-          </form>
-          <small>Renaming to a name already on the list merges the two; players on both keep one request.</small>
-        </details>
-      </article>
+        {{ adventure_row(a) }}
       {% else %}
       <p class="empty">No wishlist requests yet.</p>
       {% endfor %}
-      <datalist id="adventure-names">
-        {% for a in adventures %}<option value="{{ a.adventure }}">{% endfor %}
-      </datalist>
 
     {% else %}
       {% for p in players %}
@@ -247,7 +285,7 @@
           {% set adv = pick.adventure %}
           <li class="{{ 'ranked' if pick.rank else '' }}">
             <form method="post" action="/rank" class="inline">
-              <input type="hidden" name="view" value="player">
+              {{ nav_fields() }}
               <input type="hidden" name="adventure" value="{{ adv }}">
               <input type="hidden" name="user_id" value="{{ p.discord_user_id }}">
               <select name="rank" data-autosubmit aria-label="Top 3 rank for {{ adv }}">
@@ -257,7 +295,7 @@
             </form>
             <span>{{ adv }}</span>
             <form method="post" action="/remove" class="inline">
-              <input type="hidden" name="view" value="player">
+              {{ nav_fields() }}
               <input type="hidden" name="adventure" value="{{ adv }}">
               <input type="hidden" name="user_id" value="{{ p.discord_user_id }}">
               <button type="submit" class="x" title="Remove" aria-label="Remove {{ adv }} for {{ p.display_name }}">×</button>
@@ -273,6 +311,10 @@
     {% endif %}
   </section>
 </main>
+{% endif %}
+<datalist id="adventure-names">
+  {% for a in adventures %}<option value="{{ a.adventure }}">{% endfor %}
+</datalist>
 <script src="/static/app.js?v={{ asset_version() }}"></script>
 </body>
 </html>
