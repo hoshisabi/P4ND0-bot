@@ -93,8 +93,11 @@ def _load_catalog() -> None:
         log(f"[web] Catalog fetch failed; suggestions will only use wishlist and recent sessions: {exc}")
 
 
-def _back(request_view: str, message: str, kind: str = "ok") -> RedirectResponse:
-    query = urlencode({"view": request_view, "msg": message, "kind": kind})
+def _back(request_view: str, message: str, kind: str = "ok", picked: list[int] | None = None) -> RedirectResponse:
+    params = {"view": request_view, "msg": message, "kind": kind}
+    if picked:
+        params["picked"] = ",".join(str(user_id) for user_id in picked)
+    query = urlencode(params)
     return RedirectResponse(f"/?{query}", status_code=303)
 
 
@@ -132,6 +135,7 @@ def index(request: Request):
         "played": find_played_matches(entries, db.get_logged_session_players()),
         "players": build_player_rows(entries),
         "picker": picker_players(members, entries),
+        "picked": set(_ids(request.query_params.get("picked", "").split(","))),
         "members_error": members_error,
         "recent": [
             {"name": s["name"], "played": parse_warhorn_dt(s["startsAt"])} for s in recent
@@ -164,9 +168,10 @@ async def add(request: Request):
     typed = (form.get("adventure") or "").strip()
     user_ids = _ids(form.getlist("user_id"))
     if not typed or not user_ids:
-        return _back(view, "Pick an adventure and at least one player.", "err")
+        return _back(view, "Pick an adventure and at least one player.", "err", user_ids)
     message = await asyncio.to_thread(_add_sync, typed, user_ids)
-    return _back(view, message)
+    # Keep the same players checked, so they can be added to the next adventure in a series.
+    return _back(view, message, picked=user_ids)
 
 
 def _add_sync(typed: str, user_ids: list[int]) -> str:

@@ -61,6 +61,7 @@
     $$("label", picker).forEach((label) => label.classList.toggle("checked", label.firstElementChild.checked));
   };
   picker.addEventListener("change", updateCount);
+  updateCount();
   $("#player-filter").addEventListener("input", (event) => {
     const q = event.target.value.trim().toLowerCase();
     $$("label", picker).forEach((label) => { label.hidden = q && !label.dataset.name.includes(q); });

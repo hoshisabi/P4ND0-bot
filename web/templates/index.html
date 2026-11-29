@@ -37,7 +37,7 @@
         <input type="search" id="player-filter" placeholder="Filter players">
         <div class="picker" id="picker">
           {% for p in picker %}
-          <label data-name="{{ p.name|lower }}"><input type="checkbox" name="user_id" value="{{ p.id }}"> {{ p.name }}</label>
+          <label data-name="{{ p.name|lower }}"><input type="checkbox" name="user_id" value="{{ p.id }}"{% if p.id in picked %} checked{% endif %}> {{ p.name }}</label>
           {% endfor %}
         </div>
         {% if members_error %}
