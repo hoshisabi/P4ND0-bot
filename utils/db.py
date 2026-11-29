@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 import mysql.connector
 
 from utils.log import log
-from utils.wishlist_rank import merged_rank, reorder_top_picks
+from utils.wishlist_rank import initial_top_picks, merged_rank, reorder_top_picks
 
 EASTERN = ZoneInfo("America/New_York")
 
@@ -15,19 +15,51 @@ EASTERN = ZoneInfo("America/New_York")
 _WISHLIST_COLUMNS = "discord_user_id, adventure, display_name, added_by, created_at, top_rank, top_since"
 
 
-def _migrate_wishlist_top_rank(cursor) -> None:
-    """Add the Top 3 columns to an existing adventure_wishlist table. NULL means "also interested"."""
+def _migrate_wishlist_top_rank(cursor) -> int:
+    """Add the Top 3 columns to an existing adventure_wishlist table. NULL means "also interested".
+
+    When ``top_rank`` is first added, each player's three oldest requests become
+    their #1-#3, waiting since they were requested. Returns how many were ranked.
+    The caller commits.
+    """
     cursor.execute("SHOW COLUMNS FROM adventure_wishlist LIKE 'top_rank'")
-    if not cursor.fetchone():
+    added_rank = not cursor.fetchall()
+    if added_rank:
         cursor.execute("ALTER TABLE adventure_wishlist ADD COLUMN top_rank TINYINT NULL")
     cursor.execute("SHOW COLUMNS FROM adventure_wishlist LIKE 'top_since'")
-    if not cursor.fetchone():
+    if not cursor.fetchall():
         cursor.execute("ALTER TABLE adventure_wishlist ADD COLUMN top_since TIMESTAMP NULL DEFAULT NULL")
     cursor.execute("SHOW INDEX FROM adventure_wishlist WHERE Key_name = 'uq_wishlist_top_rank'")
     if not cursor.fetchall():
         cursor.execute(
             "ALTER TABLE adventure_wishlist ADD UNIQUE KEY uq_wishlist_top_rank (discord_user_id, top_rank)"
         )
+    if not added_rank:
+        return 0
+
+    cursor.execute("SELECT discord_user_id, adventure, created_at FROM adventure_wishlist")
+    rows = [dict(zip(("discord_user_id", "adventure", "created_at"), row)) for row in cursor.fetchall()]
+    ranks = initial_top_picks(rows)
+    for (user_id, adventure), rank in ranks.items():
+        cursor.execute(
+            "UPDATE adventure_wishlist SET top_rank=%s, top_since=COALESCE(created_at, CURRENT_TIMESTAMP) "
+            "WHERE discord_user_id=%s AND adventure=%s",
+            (rank, user_id, adventure),
+        )
+    return len(ranks)
+
+
+def migrate_wishlist_top_rank() -> int:
+    """Run the Top 3 migration on its own (the web page calls this; the bot runs it in ``init_schema``)."""
+    conn = _connect()
+    try:
+        cursor = conn.cursor()
+        ranked = _migrate_wishlist_top_rank(cursor)
+        conn.commit()
+        cursor.close()
+        return ranked
+    finally:
+        conn.close()
 
 
 def _connect():

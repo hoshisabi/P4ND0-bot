@@ -309,6 +309,9 @@ class SameOriginPostMiddleware:
 @asynccontextmanager
 async def lifespan(app):
     load_dotenv()
+    ranked = await asyncio.to_thread(db.migrate_wishlist_top_rank)
+    if ranked:
+        log(f"[web] Added wishlist Top 3 columns; ranked {ranked} entries from each player's oldest requests.")
     asyncio.get_running_loop().run_in_executor(None, _load_catalog)
     yield
 

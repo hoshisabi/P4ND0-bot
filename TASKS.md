@@ -133,7 +133,9 @@ sign-up for everything. Some requests are also months old.
 **Decisions (2026-11-29):**
 - Each player has a ranked Top 3 (#1, #2, #3); every other entry is "also interested". Ranks stay 1..n with no gaps:
   setting a pick to a rank pushes the ones below it down, and a 4th falls back to "also interested".
-- Existing entries start unranked (new columns default to NULL). Auto-assigning picks can be revisited later.
+- Existing entries: when the columns are first added, each player's three oldest requests become #1-#3, with
+  `top_since` = `created_at` (changed 2026-11-29 from starting unranked). New requests after that start unranked.
+- The web page runs the migration on startup (`db.migrate_wishlist_top_rank`), as well as the bot's `init_schema`.
 - Schema (owned here): `adventure_wishlist.top_rank` (NULL or 1-3, unique per player) and `top_since` (when the entry
   entered the Top 3; moving between #1-#3 keeps it). "Longest waiting" uses `top_since`, not `created_at`.
 - "Run next" lives on the local maintenance page, not in Discord. The Discord views stay as the player-facing list.
@@ -146,10 +148,11 @@ sign-up for everything. Some requests are also months old.
   should create Warhorn sessions or sign players up (that code is in pandodnd-tools).
 
 **Tasks:**
-- [ ] Schema columns, rank-setting in `utils/db.py`; keep ranks compact after removals and renames/merges.
-      Code written 2026-11-29; the SQL (migration, rank shuffle, rename merge) has not run against MySQL yet.
-- [ ] Maintenance page: "Run next" section with the activity window, rank badges on requesters, set ranks in the
-      by-player view. Built 2026-11-29 and checked with a mocked DB; needs the migration before it works live.
+- [x] Schema columns, rank-setting in `utils/db.py`; keep ranks compact after removals and renames/merges.
+      Migrated the live DB 2026-11-29 (17 entries ranked). Rank reorder checked live with a round trip; the
+      rename-merge and remove-then-renumber SQL have not run live yet.
+- [x] Maintenance page: "Run next" section with the activity window, rank badges on requesters, set ranks in the
+      by-player view. Loads against the live DB (12 adventures in Run next on 2026-11-29).
       The activity window resets to 6 weeks after any add/remove/rank action.
 - [ ] Discord: `/wishlist top <adventure> <rank>` for players, and show ranks in their own list.
 - [ ] Open: age-out for active players' stale picks (e.g. a `confirmed_at` prompt), if the activity filter isn't enough.

@@ -2,7 +2,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from utils.wishlist_rank import merged_rank, reorder_top_picks
+from utils.wishlist_rank import initial_top_picks, merged_rank, reorder_top_picks
 from web.wishlist_view import build_player_rows, build_run_next
 
 NOW = datetime(2026, 11, 29, 12, tzinfo=timezone.utc)
@@ -94,3 +94,14 @@ def test_player_rows_list_top_picks_first():
     entries = [_entry("Zed", 1, "Ann"), _entry("Beta", 1, "Ann", 2, 1), _entry("Alpha", 1, "Ann"), _entry("Omega", 1, "Ann", 1, 1)]
     picks = build_player_rows(entries)[0]["picks"]
     assert [(p["adventure"], p["rank"]) for p in picks] == [("Omega", 1), ("Beta", 2), ("Alpha", None), ("Zed", None)]
+
+
+def test_initial_top_picks_are_each_players_oldest_three():
+    entries = [
+        {"discord_user_id": 1, "adventure": "Newest", "created_at": datetime(2026, 11, 1)},
+        {"discord_user_id": 1, "adventure": "Oldest", "created_at": datetime(2026, 6, 1)},
+        {"discord_user_id": 1, "adventure": "Second", "created_at": datetime(2026, 7, 1)},
+        {"discord_user_id": 1, "adventure": "Third", "created_at": datetime(2026, 8, 1)},
+        {"discord_user_id": 2, "adventure": "Only", "created_at": None},
+    ]
+    assert initial_top_picks(entries) == {(1, "Oldest"): 1, (1, "Second"): 2, (1, "Third"): 3, (2, "Only"): 1}
