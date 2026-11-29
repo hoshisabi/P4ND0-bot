@@ -126,6 +126,32 @@ adding means typing names, and trimming or fixing other players' entries takes o
       only when the session came after the request; nothing is removed until "Remove checked". Only covers sessions
       where /gotime ran and players who were in voice then.
 
+### Wishlist Top 3 and "Run next" planning
+Two players hold 49 of the 69 wishlist entries (2026-11-29), so raw request counts let a long list act as an advance
+sign-up for everything. Some requests are also months old.
+
+**Decisions (2026-11-29):**
+- Each player has a ranked Top 3 (#1, #2, #3); every other entry is "also interested". Ranks stay 1..n with no gaps:
+  setting a pick to a rank pushes the ones below it down, and a 4th falls back to "also interested".
+- Existing entries start unranked (new columns default to NULL). Auto-assigning picks can be revisited later.
+- Schema (owned here): `adventure_wishlist.top_rank` (NULL or 1-3, unique per player) and `top_since` (when the entry
+  entered the Top 3; moving between #1-#3 keeps it). "Longest waiting" uses `top_since`, not `created_at`.
+- "Run next" lives on the local maintenance page, not in Discord. The Discord views stay as the player-facing list.
+- Only active players count: at least one `/gotime`-logged session in the last N weeks (6 by default, adjustable on
+  the page). This stands in for age-out for now; inactive players' picks drop out without being deleted.
+- Ordering, simple rules first ("more players wins"): active players with it in their Top 3, then number of #1s,
+  then #2s, then #3s, then active "also interested" players, then the longest `top_since` wait. Expect a more
+  involved score later; keep the ordering in one function.
+- Stays in P4ND0-bot: the page needs the bot DB, catalog matching and Discord member list here. Revisit if the page
+  should create Warhorn sessions or sign players up (that code is in pandodnd-tools).
+
+**Tasks:**
+- [ ] Schema columns, rank-setting in `utils/db.py`; keep ranks compact after removals and renames/merges.
+- [ ] Maintenance page: "Run next" section with the activity window, rank badges on requesters, set ranks in the
+      by-player view.
+- [ ] Discord: `/wishlist top <adventure> <rank>` for players, and show ranks in their own list.
+- [ ] Open: age-out for active players' stale picks (e.g. a `confirmed_at` prompt), if the activity filter isn't enough.
+
 ---
 
 ### Encore Feature
