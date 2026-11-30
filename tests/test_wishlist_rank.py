@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from utils.wishlist_rank import initial_top_picks, merged_rank, reorder_top_picks
-from web.wishlist_view import build_player_rows, build_run_next
+from web.wishlist_view import build_player_rows, build_run_next, picker_players
 
 NOW = datetime(2026, 11, 29, 12, tzinfo=timezone.utc)
 NAIVE_NOW = NOW.replace(tzinfo=None)
@@ -105,3 +105,15 @@ def test_initial_top_picks_are_each_players_oldest_three():
         {"discord_user_id": 2, "adventure": "Only", "created_at": None},
     ]
     assert initial_top_picks(entries) == {(1, "Oldest"): 1, (1, "Second"): 2, (1, "Third"): 3, (2, "Only"): 1}
+
+
+def test_picker_players_gets_days_since_last_logged_session():
+    members = [{"id": 2, "name": "bea"}, {"id": 1, "name": "Al"}, {"id": 3, "name": "Cy"}]
+    logged = [
+        {"discord_user_id": 1, "session_starts_at": NAIVE_NOW - timedelta(days=40)},
+        {"discord_user_id": 1, "session_starts_at": NAIVE_NOW - timedelta(days=3)},
+        {"discord_user_id": 2, "session_starts_at": NAIVE_NOW - timedelta(days=90)},
+    ]
+    players = picker_players(members, [], logged, now=NOW)
+    assert [(p["name"], p["played_days"]) for p in players] == [("Al", 3), ("bea", 90), ("Cy", None)]
+    assert "played_days" not in picker_players(members, [])[0]

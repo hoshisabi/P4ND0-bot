@@ -221,11 +221,19 @@
       <label class="inline-check"><input type="checkbox" id="fits-2h" checked> Only suggest catalog adventures that fit 2 hours</label>
       <div class="field">
         <span>Players <small id="picked-count"></small></span>
-        <input type="search" id="player-filter" placeholder="Filter players">
+        <div class="picker-filters">
+          <input type="search" id="player-filter" placeholder="Filter players">
+          <select id="player-active" aria-label="Show players who played recently" title="Based on /gotime-logged sessions">
+            {% for w in weeks_choices %}<option value="{{ w * 7 }}" {% if w == weeks %}selected{% endif %}>Played in {{ w }} weeks</option>{% endfor %}
+            <option value="">Everyone</option>
+          </select>
+        </div>
         <div class="picker" id="picker">
           {% for p in picker %}
-          <label data-name="{{ p.name|lower }}"><input type="checkbox" name="user_id" value="{{ p.id }}"{% if p.id in picked %} checked{% endif %}> {{ p.name }}</label>
+          <label data-name="{{ p.name|lower }}" data-played-days="{{ '' if p.played_days is none else p.played_days }}"
+                 {% if p.played_days is not none %}title="Last played {{ p.played_days }} days ago"{% endif %}><input type="checkbox" name="user_id" value="{{ p.id }}"{% if p.id in picked %} checked{% endif %}> {{ p.name }}</label>
           {% endfor %}
+          <p class="empty" id="picker-empty" hidden>No players match. Try “Everyone”.</p>
         </div>
         {% if members_error %}
         <p class="warn">{{ members_error }} Showing only players already on the wishlist.</p>

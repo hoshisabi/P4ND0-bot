@@ -241,3 +241,10 @@ main.single { display: block; max-width: 980px; }
 .sheet-head .sub, .sheet-head .weeks { color: var(--muted); font-size: .85rem; }
 .sheet-head .weeks { margin: 0; }
 .sheet-group > .sheet-head { margin: 0 0 .75rem; }
+
+.picker-filters { display: flex; flex-wrap: wrap; gap: .4rem; }
+.picker-filters input { flex: 1 1 8rem; min-width: 0; }
+.picker-filters select {
+  flex: 0 1 auto; padding: .5rem .4rem; border: 1px solid var(--border); border-radius: 8px;
+  background: var(--surface-2); color: var(--text); font: inherit;
+}

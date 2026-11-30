@@ -70,15 +70,31 @@
       pickedCount.textContent = n ? `(${n} selected)` : "";
       $$("label", picker).forEach((label) => label.classList.toggle("checked", label.firstElementChild.checked));
     };
+    // Name filter plus "played in the last N weeks"; checked players always stay visible.
+    const playerFilter = $("#player-filter");
+    const activeFilter = $("#player-active");
+    const filterPlayers = () => {
+      const q = playerFilter.value.trim().toLowerCase();
+      const maxDays = activeFilter.value === "" ? null : Number(activeFilter.value);
+      let shown = 0;
+      $$("label", picker).forEach((label) => {
+        const days = label.dataset.playedDays;
+        const nameOk = !q || label.dataset.name.includes(q);
+        const activeOk = maxDays === null || (days !== "" && Number(days) <= maxDays);
+        label.hidden = !(label.firstElementChild.checked || (nameOk && activeOk));
+        if (!label.hidden) shown += 1;
+      });
+      $("#picker-empty").hidden = shown > 0;
+    };
     picker.addEventListener("change", updateCount);
     updateCount();
-    $("#player-filter").addEventListener("input", (event) => {
-      const q = event.target.value.trim().toLowerCase();
-      $$("label", picker).forEach((label) => { label.hidden = q && !label.dataset.name.includes(q); });
-    });
+    playerFilter.addEventListener("input", filterPlayers);
+    activeFilter.addEventListener("change", filterPlayers);
+    filterPlayers();
     $("#clear-picks").addEventListener("click", () => {
       $$("input:checked", picker).forEach((box) => { box.checked = false; });
       updateCount();
+      filterPlayers();
     });
 
     const focusAddForm = () => {
@@ -94,7 +110,7 @@
       const fillPlayer = event.target.closest("[data-fill-player]");
       if (fillPlayer) {
         const box = $(`input[value="${fillPlayer.dataset.fillPlayer}"]`, picker);
-        if (box) { box.checked = true; updateCount(); }
+        if (box) { box.checked = true; updateCount(); filterPlayers(); }
         focusAddForm();
         input.focus({ preventScroll: true });
       }

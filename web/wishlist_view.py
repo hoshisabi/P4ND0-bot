@@ -200,11 +200,29 @@ def build_run_next(
     return rows
 
 
-def picker_players(members: list[dict] | None, entries: list[dict]) -> list[dict]:
-    """Players offered in the add form: Discord members when available, else known wishlist players."""
+def picker_players(
+    members: list[dict] | None,
+    entries: list[dict],
+    logged_players: list[dict] | None = None,
+    *,
+    now: datetime | None = None,
+) -> list[dict]:
+    """Players offered in the add form: Discord members when available, else known wishlist players.
+
+    With ``logged_players``, each player also gets ``played_days``: days since their last
+    /gotime-logged session, or None if they have none.
+    """
     if members:
-        return sorted(members, key=lambda m: m["name"].casefold())
-    return [
-        {"id": player["discord_user_id"], "name": player["display_name"]}
-        for player in build_player_wishlists(entries)
-    ]
+        players = [dict(m) for m in sorted(members, key=lambda m: m["name"].casefold())]
+    else:
+        players = [
+            {"id": player["discord_user_id"], "name": player["display_name"]}
+            for player in build_player_wishlists(entries)
+        ]
+    if logged_players is not None:
+        now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc).replace(tzinfo=None)
+        last_played = last_played_by_player(logged_players)
+        for player in players:
+            played = last_played.get(player["id"])
+            player["played_days"] = max((now - played).days, 0) if played else None
+    return players

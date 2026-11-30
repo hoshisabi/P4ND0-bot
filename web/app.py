@@ -160,7 +160,7 @@ def index(request: Request):
         "weeks_choices": ACTIVE_WEEKS_CHOICES,
         "played": played,
         "players": build_player_rows(entries),
-        "picker": picker_players(members, entries),
+        "picker": picker_players(members, entries, logged),
         "picked": set(_ids(request.query_params.get("picked", "").split(","))),
         "members_error": members_error,
         "recent": [
