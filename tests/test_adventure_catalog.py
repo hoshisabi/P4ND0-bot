@@ -69,6 +69,19 @@ def test_canonical_catalog_name_ignores_autocomplete_label_details():
     assert resolve_adventure_name("Homebrew (Part 2)", [], CATALOG) == "Homebrew (Part 2)"
 
 
+def test_canonical_catalog_name_drops_a_trailing_warhorn_parenthetical():
+    catalog = parse_catalog({"adventures": [
+        {"n": "Bad Seed", "c": "DDAL00-12A", "h": "1", "t": 1},
+        {"n": "The Devil's Song", "c": "DDAL00-12D", "h": "1", "t": 4},
+    ]})
+    assert canonical_catalog_name("DDAL00-12a Bad Seed (T1, 1 Hour)", catalog) == "DDAL00-12A Bad Seed"
+    assert canonical_catalog_name("DDAL00-12d The Devil's Song (T4, 1 Hour)", catalog) == "DDAL00-12D The Devil's Song"
+    assert find_matching_name("DDAL00-12A Bad Seed", ["DDAL00-12a Bad Seed (T1, 1 Hour)"], catalog) == (
+        "DDAL00-12a Bad Seed (T1, 1 Hour)"
+    )
+    assert resolve_adventure_name("DDAL00-12a Bad Seed (T1, 1 Hour)", [], catalog) == "DDAL00-12A Bad Seed"
+
+
 def test_canonical_catalog_name_refuses_ambiguous_matches():
     assert canonical_catalog_name("DDAL00-01", CATALOG) is None
     assert canonical_catalog_name("The Rescue", CATALOG) is None

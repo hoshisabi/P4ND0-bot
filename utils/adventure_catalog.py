@@ -17,6 +17,7 @@ _COPY_SUFFIX = re.compile(r"\s*\(\d+[a-z]?\)$", re.IGNORECASE)
 _CHOICE_SUFFIX = re.compile(
     r"\s*\((?:requested|ran [A-Z][a-z]{2} \d{1,2}|\d+(?:-\d+)?h(?:, T\d+)?(?:, prepped)?|T\d+(?:, prepped)?|prepped)\)\s*$"
 )
+_TRAILING_PARENS = re.compile(r"\s*\([^()]*\)\s*$")
 _HOURS = re.compile(r"^\s*(\d+)(?:\s*-\s*(\d+))?")
 _WORD_PARTS = re.compile(r"[a-z]+|[0-9]+")
 _catalog: list[dict] = []
@@ -181,15 +182,20 @@ def strip_choice_suffix(text: str) -> str:
 def canonical_catalog_name(text: str, catalog: list[dict]) -> str | None:
     """Catalog name for typed text, matched by full name, code, or title.
 
+    A trailing parenthetical that keeps the full text from matching, like
+    Warhorn's ``(T1, 1 Hour)`` or a series name ``(Lost Tales of Myth Drannor)``,
+    is dropped and the match tried again.
     Returns None when nothing matches or the match is ambiguous.
     """
-    key = normalize(strip_choice_suffix(text))
-    if not key:
-        return None
-    for field in ("name", "code", "title"):
-        match = _unique([entry["name"] for entry in catalog if entry["keys"][field] == key])
-        if match:
-            return match
+    text = strip_choice_suffix(text)
+    for candidate in (text, _TRAILING_PARENS.sub("", text)):
+        key = normalize(candidate)
+        if not key:
+            continue
+        for field in ("name", "code", "title"):
+            match = _unique([entry["name"] for entry in catalog if entry["keys"][field] == key])
+            if match:
+                return match
     return None
 
 
