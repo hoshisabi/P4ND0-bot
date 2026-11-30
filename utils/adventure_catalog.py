@@ -6,13 +6,19 @@ import requests
 
 CATALOG_URL = "https://hoshisabi.com/al_adventure_catalog/assets/data/catalog.json"
 PREPPED_PATH = Path(__file__).resolve().parent.parent / "prepped_adventures.json"
-SUGGESTED_HOURS = "2"
+SUGGESTED_HOURS = 2
 AUTOCOMPLETE_LIMIT = 25
 CHOICE_MAX_LEN = 100
 
 _ARTICLES = {"a", "an", "the"}
 _LEADING_ZEROS = re.compile(r"(?<![0-9])0+(?=[0-9])")
 _COPY_SUFFIX = re.compile(r"\s*\(\d+[a-z]?\)$", re.IGNORECASE)
+# The details suggest_adventures appends to a choice label, e.g. "(2h, T1, prepped)" or "(ran Nov 4)".
+_CHOICE_SUFFIX = re.compile(
+    r"\s*\((?:requested|ran [A-Z][a-z]{2} \d{1,2}|\d+(?:-\d+)?h(?:, T\d+)?(?:, prepped)?|T\d+(?:, prepped)?|prepped)\)\s*$"
+)
+_HOURS = re.compile(r"^\s*(\d+)(?:\s*-\s*(\d+))?")
+_WORD_PARTS = re.compile(r"[a-z]+|[0-9]+")
 _catalog: list[dict] = []
 
 
@@ -104,6 +110,32 @@ def catalog_names_for_product(product_id: str, catalog: list[dict]) -> list[str]
     ]
 
 
+def _hour_range(hours: str) -> tuple[int, int] | None:
+    match = _HOURS.match(hours or "")
+    if not match:
+        return None
+    low, high = int(match.group(1)), int(match.group(2) or match.group(1))
+    return min(low, high), max(low, high)
+
+
+def fits_hours(hours: str, session_hours: int) -> bool:
+    """Whether a catalog length like ``2``, ``2-4`` or ``1-5`` can run in a ``session_hours`` slot."""
+    span = _hour_range(hours)
+    return span is not None and span[0] <= session_hours <= span[1]
+
+
+def _hours_label(hours: str) -> str:
+    """``2h`` or ``1-5h``; empty when the catalog gives no usable length."""
+    span = _hour_range(hours)
+    if span is None:
+        return ""
+    return f"{span[0]}h" if span[0] == span[1] else f"{span[0]}-{span[1]}h"
+
+
+def _word_parts(text: str) -> str:
+    return " ".join(_WORD_PARTS.findall(text))
+
+
 def get_catalog() -> list[dict]:
     return _catalog
 
@@ -138,12 +170,20 @@ def _unique(matches: list[str]) -> str | None:
     return next(iter(distinct.values())) if len(distinct) == 1 else None
 
 
+def strip_choice_suffix(text: str) -> str:
+    """Drop an autocomplete label's trailing details, so ``Spider Hunt (2h, T1)`` becomes ``Spider Hunt``.
+
+    Some stored wishlist names carry the label text instead of the bare name.
+    """
+    return _CHOICE_SUFFIX.sub("", text or "")
+
+
 def canonical_catalog_name(text: str, catalog: list[dict]) -> str | None:
     """Catalog name for typed text, matched by full name, code, or title.
 
     Returns None when nothing matches or the match is ambiguous.
     """
-    key = normalize(text)
+    key = normalize(strip_choice_suffix(text))
     if not key:
         return None
     for field in ("name", "code", "title"):
@@ -161,7 +201,7 @@ def resolve_adventure_name(text: str, known_names: list[str], catalog: list[dict
     catalog's ``FR-DC-LOOSE-01``), so requests don't split across two lines.
     Otherwise the catalog's ``CODE Title`` form, otherwise the text as typed.
     """
-    text = (text or "").strip()
+    text = strip_choice_suffix((text or "").strip()).strip()
     canonical = canonical_catalog_name(text, catalog)
     key = normalize(canonical or text)
     known = _unique([name for name in known_names if key and normalize(name) == key])
@@ -187,7 +227,12 @@ def find_matching_name(text: str, names: list[str], catalog: list[dict]) -> str 
 
 
 def _prefix_match(query_tokens: list[str], key: str) -> bool:
-    tokens = key.split()
+    """Every query token starts some word of ``key``.
+
+    Words also count by their letter and number parts, so ``07-02`` finds ``DDAL07-02``.
+    """
+    tokens = set(key.split())
+    tokens.update(part for token in list(tokens) for part in _WORD_PARTS.findall(token))
     return all(any(token.startswith(query) for token in tokens) for query in query_tokens)
 
 
@@ -211,13 +256,15 @@ def suggest_adventures(
     recent: list[tuple[str, str]],
     catalog: list[dict],
     wishlist_label: str = "requested",
+    session_hours: int | None = SUGGESTED_HOURS,
     limit: int = AUTOCOMPLETE_LIMIT,
 ) -> list[tuple[str, str]]:
     """Autocomplete suggestions as ``(label, value)`` pairs.
 
     Existing wishlist requests come first so players join them rather than
-    creating near-duplicates, then recent sessions, then 2-hour catalog
-    adventures (already-prepped first, then newest). An empty query only lists
+    creating near-duplicates, then recent sessions, then catalog adventures
+    that fit a ``session_hours`` slot, or any length when it is None
+    (already-prepped first, then newest). An empty query only lists
     the wishlist and recent sessions. ``recent`` is ``(name, date label)`` pairs.
     """
     query_tokens = normalize(query).split()
@@ -250,13 +297,19 @@ def suggest_adventures(
     matches = [
         entry
         for entry in catalog
-        if entry["hours"] == SUGGESTED_HOURS
+        if (session_hours is None or fits_hours(entry["hours"], session_hours))
         and _query_matches(query_forms, entry["keys"]["search"], entry["keys"]["name"])
     ]
+    # A query like "07-02" that ends a code (DDAL07-02) ranks above codes that merely contain it.
+    query_tail = " " + _word_parts(" ".join(query_forms[0]))
+
+    def ends_code(entry: dict) -> bool:
+        return (" " + _word_parts(normalize(entry["code"], strip_zeros=False))).endswith(query_tail)
+
     matches.sort(key=lambda entry: entry["date"], reverse=True)
-    matches.sort(key=lambda entry: (entry["keys"]["code"] != query_key, not entry.get("prepped")))
+    matches.sort(key=lambda entry: (entry["keys"]["code"] != query_key, not ends_code(entry), not entry.get("prepped")))
     for entry in matches:
-        details = [f"{entry['hours']}h", f"T{entry['tier']}" if entry["tier"] else ""]
+        details = [_hours_label(entry["hours"]), f"T{entry['tier']}" if entry["tier"] else ""]
         if entry.get("prepped"):
             details.append("prepped")
         if not add(entry["name"], ", ".join(detail for detail in details if detail)):

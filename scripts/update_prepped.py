@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from utils.adventure_catalog import (  # noqa: E402
     PREPPED_PATH,
     SUGGESTED_HOURS,
+    fits_hours,
     catalog_names_for_product,
     fetch_catalog,
     match_prepped_file,
@@ -65,10 +66,10 @@ def main() -> None:
     )
 
     matched = [item for item in adventures if item["matched"]]
-    two_hour = [item for item in matched if by_name[item["name"]]["hours"] == SUGGESTED_HOURS]
+    two_hour = [item for item in matched if fits_hours(by_name[item["name"]]["hours"], SUGGESTED_HOURS)]
     unmatched = [item for item in adventures if not item["matched"]]
     print(f"Wrote {PREPPED_PATH.name}: {len(adventures)} adventures, {len(matched)} matched to the catalog, "
-          f"{len(two_hour)} of those are {SUGGESTED_HOURS}-hour (these get suggested first).")
+          f"{len(two_hour)} of those fit {SUGGESTED_HOURS} hours (these get suggested first).")
     if skipped:
         print(f"\nSkipped ({len(skipped)}):")
         for path in skipped:

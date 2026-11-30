@@ -94,6 +94,77 @@ Allow players to request adventures they'd like to play in a future session.
 
 ---
 
+### Wishlist web app (proof of concept)
+Local admin page for the wishlist, because managing it through slash commands is slow: browse is a numbered embed,
+adding means typing names, and trimming or fixing other players' entries takes one command per change.
+
+**Decisions (2026-11-28):**
+- Lives in this repo under `web/` (Starlette + server-rendered Jinja templates) so it reuses `utils/db.py` and the
+  catalog matching. Replaces the earlier plan of a separate Cloudflare Workers repo; hosting will need a Python host.
+- Uses the live bot database, read and write.
+- Admin view first, no login. Binds to 127.0.0.1; rejects non-localhost Host headers and cross-site POSTs.
+- Player picker comes from Discord's REST member list using the bot token (bot already has the members intent);
+  falls back to players already on the wishlist if that fails.
+
+**Done:**
+- [x] By-adventure and by-player views, text filter, "ran recently" and "needs cleanup" filters.
+- [x] Add one adventure for several players at once, with catalog/wishlist/recent-session suggestions.
+- [x] Remove selected players or everyone from an adventure; remove single entries from the player view.
+- [x] Rename/merge an adventure (`db.rename_adventure_wishlist`); one-click "use catalog name" and "merge into"
+      for names that resolve to the same adventure.
+- [x] Players stay checked after Add, for adding the same group to each adventure in a series.
+- [x] Page split into three tabs (2026-11-29): Plan (Run next, the default), Clean up (Played it, names to fix),
+      Wishlist (add form, by adventure / by player, ranks). Tabs across the top, not a left rail, because the
+      Wishlist tab uses the left column for the add form. Every form posts the tab, view and activity window back.
+- [x] Catalog suggestions (page and Discord autocomplete) include ranges that cover 2 hours (`1-5`, `2-4`), and a code's
+      number parts match on their own (`07-02` finds `DDAL07-02`). The page has an "Only suggest catalog adventures
+      that fit 2 hours" checkbox, on by default; unchecked shows any length. Decided 2026-11-29: the 2-hour limit
+      isn't absolute because Saturday sessions may offer 4 hours. Discord autocomplete stays at 2 hours for now.
+
+**Next:**
+- [ ] Use it for a few weeks, note what's still clunky.
+- [ ] Pick a host (VPS, blueglow on the LAN, or a Python PaaS) and add Discord OAuth before exposing it anywhere.
+- [ ] Player view: players sign in with Discord and edit their own list.
+- [x] "Played it" section: wishlist entries whose player /gotime logged in a session of that adventure. Pre-checked
+      only when the session came after the request; nothing is removed until "Remove checked". Only covers sessions
+      where /gotime ran and players who were in voice then.
+
+### Wishlist Top 3 and "Run next" planning
+Two players hold 49 of the 69 wishlist entries (2026-11-29), so raw request counts let a long list act as an advance
+sign-up for everything. Some requests are also months old.
+
+**Decisions (2026-11-29):**
+- Each player has a ranked Top 3 (#1, #2, #3); every other entry is "also interested". Ranks stay 1..n with no gaps:
+  setting a pick to a rank pushes the ones below it down, and a 4th falls back to "also interested".
+- Existing entries: when the columns are first added, each player's three oldest requests become #1-#3, with
+  `top_since` = `created_at` (changed 2026-11-29 from starting unranked). New requests take the next open slot,
+  so picks fill in request order; once a player has three, new requests are "also interested".
+- The web page runs the migration on startup (`db.migrate_wishlist_top_rank`), as well as the bot's `init_schema`.
+- Schema (owned here): `adventure_wishlist.top_rank` (NULL or 1-3, unique per player) and `top_since` (when the entry
+  entered the Top 3; moving between #1-#3 keeps it). "Longest waiting" uses `top_since`, not `created_at`.
+- "Run next" lives on the local maintenance page, not in Discord. The Discord views stay as the player-facing list.
+- Only active players count: at least one `/gotime`-logged session in the last N weeks (6 by default, adjustable on
+  the page). This stands in for age-out for now; inactive players' picks drop out without being deleted.
+- Ordering, simple rules first ("more players wins"): active players with it in their Top 3, then number of #1s,
+  then #2s, then #3s, then active "also interested" players, then the longest `top_since` wait. Expect a more
+  involved score later; keep the ordering in one function.
+- Stays in P4ND0-bot: the page needs the bot DB, catalog matching and Discord member list here. Revisit if the page
+  should create Warhorn sessions or sign players up (that code is in pandodnd-tools).
+
+**Tasks:**
+- [x] Schema columns, rank-setting in `utils/db.py`; keep ranks compact after removals and renames/merges.
+      Migrated the live DB 2026-11-29 (17 entries ranked). Rank reorder checked live with a round trip; the
+      rename-merge and remove-then-renumber SQL have not run live yet.
+- [x] Maintenance page: "Run next" section with the activity window, rank badges on requesters, set ranks in the
+      by-player view. Loads against the live DB (12 adventures in Run next on 2026-11-29).
+      The activity window resets to 6 weeks after any add/remove/rank action.
+- [x] Discord: `/wishlist top adventure [rank]` (rank #1-#3, default #1, or "Take out of my Top 3"; autocomplete
+      lists the player's own requests with current ranks; admins can pass `player`). `/wishlist list` shows Top 3 then
+      also interested; `/wishlist add` says which slot a new request took. Needs a bot deploy to appear in Discord.
+- [ ] Open: age-out for active players' stale picks (e.g. a `confirmed_at` prompt), if the activity filter isn't enough.
+
+---
+
 ### Encore Feature
 Allow players to request an adventure they missed (or know they'll miss) to be queued for the next time it runs.
 

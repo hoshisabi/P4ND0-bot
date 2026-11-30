@@ -2,6 +2,7 @@ from utils.adventure_catalog import (
     canonical_catalog_name,
     catalog_names_for_product,
     find_matching_name,
+    fits_hours,
     load_prepped_names,
     mark_prepped,
     match_prepped_file,
@@ -52,6 +53,20 @@ def test_canonical_catalog_name_by_code_title_or_name():
     assert canonical_catalog_name("FR-DC-LOOSE-001 Spells on the Loose", CATALOG) == (
         "FR-DC-LOOSE-01 Spells on the Loose"
     )
+
+
+def test_canonical_catalog_name_ignores_autocomplete_label_details():
+    catalog = parse_catalog({"adventures": [
+        {"n": "The Darkwood Webs (Lost Tales of Myth Drannor)", "c": "DDAL00-02a", "h": "2", "t": 1},
+    ]})
+    real = "DDAL00-02a The Darkwood Webs (Lost Tales of Myth Drannor)"
+    assert canonical_catalog_name(real, catalog) == real
+    assert canonical_catalog_name(f"{real} (2h, T1)", catalog) == real
+    assert canonical_catalog_name("PS-DC-PUB-15 Spider Hunt (2h, T2, prepped)", CATALOG) == "PS-DC-PUB-15 Spider Hunt"
+    assert canonical_catalog_name("Spider Hunt (ran Nov 4)", CATALOG) == "PS-DC-PUB-15 Spider Hunt"
+    assert resolve_adventure_name("Something homebrew (requested)", [], CATALOG) == "Something homebrew"
+    # Parentheses that aren't label details stay part of the name.
+    assert resolve_adventure_name("Homebrew (Part 2)", [], CATALOG) == "Homebrew (Part 2)"
 
 
 def test_canonical_catalog_name_refuses_ambiguous_matches():
@@ -215,3 +230,33 @@ def test_catalog_names_for_product_expands_bundles():
     ]
     assert catalog_names_for_product("400000", catalog) == ["XX-02 Solo"]
     assert catalog_names_for_product("999", catalog) == []
+
+
+def test_fits_hours_accepts_ranges():
+    assert fits_hours("2", 2) and fits_hours("2-4", 2) and fits_hours("1-5", 2)
+    assert not fits_hours("4", 2) and not fits_hours("", 2) and not fits_hours("3-4", 2)
+    assert fits_hours("2-4", 4) and fits_hours("4-Hour", 4)
+
+
+def test_suggest_adventures_finds_code_parts_and_hour_ranges():
+    catalog = parse_catalog({"adventures": [
+        {"n": "Over the Edge", "c": "DDAL07-02", "h": "1-5", "t": 2, "d": "20170901"},
+        {"n": "Moonlit Waves Part 2", "c": "CCC-TAROT02-07", "h": "2", "t": 2, "d": "20240101"},
+        {"n": "The Beast Within", "c": "CCC-BWM-07-02", "h": "4", "t": 3, "d": "20190101"},
+        {"n": "No Length Listed", "c": "CCC-NONE-07-02", "h": "", "t": 1, "d": "20180101"},
+    ]})
+
+    two_hour = suggest_adventures("07-02", wishlist_names=[], recent=[], catalog=catalog)
+    assert two_hour == [
+        ("DDAL07-02 Over the Edge (1-5h, T2)", "DDAL07-02 Over the Edge"),
+        ("CCC-TAROT02-07 Moonlit Waves Part 2 (2h, T2)", "CCC-TAROT02-07 Moonlit Waves Part 2"),
+    ]
+
+    any_length = suggest_adventures("07-02", wishlist_names=[], recent=[], catalog=catalog, session_hours=None)
+    assert [label for label, _ in any_length] == [
+        "CCC-BWM-07-02 The Beast Within (4h, T3)",
+        "CCC-NONE-07-02 No Length Listed (T1)",
+        "DDAL07-02 Over the Edge (1-5h, T2)",
+        "CCC-TAROT02-07 Moonlit Waves Part 2 (2h, T2)",
+    ]
+    assert canonical_catalog_name("DDAL07-02 Over the Edge (1-5h, T2)", catalog) == "DDAL07-02 Over the Edge"

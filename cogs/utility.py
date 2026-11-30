@@ -47,6 +47,7 @@ class Utility(commands.Cog):
                 "`/wishlist browse` — See adventures others requested (numbered)\n"
                 "`/wishlist add adventure` or `number` — Join or request an adventure\n"
                 "`/wishlist remove adventure` or `number` — Remove one of your requests\n"
+                "`/wishlist top adventure` — Choose your Top 3 (the requests that count most)\n"
                 "`/wishlist list` — View your wishlist"
             ),
             inline=False,

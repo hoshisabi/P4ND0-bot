@@ -30,7 +30,9 @@ from utils.wishlist_format import (
     build_wishlist_catalog,
     format_browse_catalog,
     format_player_wishlists,
+    format_top_change,
     format_trim_result,
+    format_user_wishlist,
     match_wishlist_adventure,
     plan_wishlist_trim,
     resolve_wishlist_number,
@@ -43,12 +45,6 @@ DAN_SESSION_LOGS_CHANNEL_ID = 1324201074382344213
 REWARDS_STATIC = "10 downtime, level if you want it"
 DEFAULT_STREAMING = "2 hours streaming"
 EASTERN = ZoneInfo("America/New_York")
-
-
-def _format_user_wishlist(entries: list[dict]) -> str:
-    if not entries:
-        return "*Nothing wishlisted yet.*"
-    return "\n".join(f"• {entry['adventure']}" for entry in entries)
 
 
 def _wishlist_browse_embed(*, include_requesters: bool = False) -> discord.Embed | None:
@@ -128,13 +124,27 @@ class Sessions(commands.Cog):
             catalog=get_catalog(),
         ))
 
-    async def remove_adventure_autocomplete(self, interaction: discord.Interaction, current: str):
+    @staticmethod
+    def _autocomplete_target_id(interaction: discord.Interaction) -> int:
+        """Whose list to suggest from: the ``player`` option for admins, otherwise the caller."""
         target_id = getattr(interaction.namespace.player, "id", None) or interaction.user.id
         is_admin = bool(interaction.guild and interaction.user.guild_permissions.administrator)
-        if target_id != interaction.user.id and not is_admin:
-            target_id = interaction.user.id
-        names = [entry["adventure"] for entry in db.get_adventure_wishlist_for_user(target_id)]
+        return target_id if is_admin else interaction.user.id
+
+    async def remove_adventure_autocomplete(self, interaction: discord.Interaction, current: str):
+        names = [entry["adventure"] for entry in db.get_adventure_wishlist_for_user(self._autocomplete_target_id(interaction))]
         return _choices(suggest_adventures(current, wishlist_names=names, recent=[], catalog=[], wishlist_label=""))
+
+    async def top_adventure_autocomplete(self, interaction: discord.Interaction, current: str):
+        """The player's own requests, current Top 3 first and labeled with their rank."""
+        entries = db.get_adventure_wishlist_for_user(self._autocomplete_target_id(interaction))
+        ranks = {entry["adventure"]: entry.get("top_rank") for entry in entries}
+        names = sorted(ranks, key=lambda name: (ranks[name] or 9, name.casefold()))
+        pairs = suggest_adventures(current, wishlist_names=names, recent=[], catalog=[], wishlist_label="")
+        return [
+            app_commands.Choice(name=(f"#{ranks[value]} · {value}" if ranks.get(value) else value)[:100], value=value)
+            for _, value in pairs
+        ]
 
     async def _get_channel(self, channel_id: int):
         channel = self.bot.get_channel(channel_id)
@@ -359,13 +369,19 @@ class Sessions(commands.Cog):
             )
             return
 
+        rank = next(
+            (e.get("top_rank") for e in db.get_adventure_wishlist_for_user(target.id) if e["adventure"] == adventure),
+            None,
+        )
         if added_by_other:
             message = f"Added **{adventure}** to {target.display_name}'s wishlist."
+            message += f" It's their #{rank} pick." if rank else " Their Top 3 is full, so it's under also interested."
         else:
-            message = (
-                f"Added **{adventure}** to your wishlist. "
-                f"Use `/wishlist remove adventure:{adventure}` to take it off."
-            )
+            message = f"Added **{adventure}** to your wishlist."
+            if rank:
+                message += f" It's your #{rank} pick."
+            else:
+                message += " Your Top 3 is full, so it's under also interested; use `/wishlist top` to swap it in."
         if typed and typed != adventure:
             message += f"\n-# Matched from “{typed}”."
         await interaction.response.send_message(message, ephemeral=True)
@@ -436,6 +452,51 @@ class Sessions(commands.Cog):
             message = f"Removed **{adventure}** from your wishlist."
         await interaction.response.send_message(message, ephemeral=True)
 
+    @wishlist_group.command(name="top", description="Choose your Top 3: the requests that count most when picking what to run.")
+    @app_commands.describe(
+        adventure="One of your wishlist requests",
+        rank="Where to put it (default #1); the others move down",
+        player="Another player to set it for (admin only)",
+    )
+    @app_commands.choices(rank=[
+        app_commands.Choice(name="#1", value=1),
+        app_commands.Choice(name="#2", value=2),
+        app_commands.Choice(name="#3", value=3),
+        app_commands.Choice(name="Take out of my Top 3", value=0),
+    ])
+    @app_commands.autocomplete(adventure=top_adventure_autocomplete)
+    async def wishlist_top(
+        self,
+        interaction: discord.Interaction,
+        adventure: str,
+        rank: app_commands.Choice[int] | None = None,
+        player: discord.Member | None = None,
+    ):
+        if player and player.id != interaction.user.id and not (
+            interaction.guild and interaction.user.guild_permissions.administrator
+        ):
+            await interaction.response.send_message(
+                "Only admins can manage another player's wishlist.", ephemeral=True
+            )
+            return
+
+        target = player or interaction.user
+        for_self = target.id == interaction.user.id
+        entries = db.get_adventure_wishlist_for_user(target.id)
+        matched = find_matching_name(adventure, [entry["adventure"] for entry in entries], get_catalog())
+        if not matched:
+            who = "You haven't" if for_self else f"{target.display_name} hasn't"
+            await interaction.response.send_message(
+                f"{who} wishlisted **{adventure.strip()}**. Add it with `/wishlist add` first.", ephemeral=True
+            )
+            return
+
+        before = [e["adventure"] for e in sorted((e for e in entries if e.get("top_rank")), key=lambda e: e["top_rank"])]
+        new_rank = None if rank and rank.value == 0 else (rank.value if rank else 1)
+        after = db.set_adventure_wishlist_rank(target.id, matched, new_rank) or []
+        whose = "your" if for_self else f"{target.display_name}'s"
+        await interaction.response.send_message(format_top_change(matched, before, after, whose=whose), ephemeral=True)
+
     @wishlist_group.command(name="list", description="View adventure wishlist entries.")
     @app_commands.describe(
         all="Show every wishlist entry (admin only)",
@@ -471,11 +532,11 @@ class Sessions(commands.Cog):
                 return
 
             entries = db.get_adventure_wishlist_for_user(player.id)
-            body = _format_user_wishlist(entries)
+            body = format_user_wishlist(entries)
             title = f"{player.display_name}'s Wishlist"
         else:
             entries = db.get_adventure_wishlist_for_user(interaction.user.id)
-            body = _format_user_wishlist(entries)
+            body = format_user_wishlist(entries)
             title = "Your Adventure Wishlist"
 
         if len(body) > 4000:
