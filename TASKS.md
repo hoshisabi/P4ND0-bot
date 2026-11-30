@@ -161,6 +161,9 @@ sign-up for everything. Some requests are also months old.
 - [x] Discord: `/wishlist top adventure [rank]` (rank #1-#3, default #1, or "Take out of my Top 3"; autocomplete
       lists the player's own requests with current ranks; admins can pass `player`). `/wishlist list` shows Top 3 then
       also interested; `/wishlist add` says which slot a new request took. Needs a bot deploy to appear in Discord.
+- [x] `/wishlist top` with an adventure not on the player's list adds it (same name matching as `/wishlist add`), then
+      puts it in the chosen slot, instead of telling them to use `/wishlist add` first. Autocomplete also offers
+      catalog adventures after the player's own requests. "Take out of my Top 3" on an unlisted adventure adds nothing.
 - [ ] Open: age-out for active players' stale picks (e.g. a `confirmed_at` prompt), if the activity filter isn't enough.
 
 ---

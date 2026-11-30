@@ -136,14 +136,14 @@ class Sessions(commands.Cog):
         return _choices(suggest_adventures(current, wishlist_names=names, recent=[], catalog=[], wishlist_label=""))
 
     async def top_adventure_autocomplete(self, interaction: discord.Interaction, current: str):
-        """The player's own requests, current Top 3 first and labeled with their rank."""
+        """The player's own requests (Top 3 first, labeled with their rank), then catalog adventures to add."""
         entries = db.get_adventure_wishlist_for_user(self._autocomplete_target_id(interaction))
         ranks = {entry["adventure"]: entry.get("top_rank") for entry in entries}
         names = sorted(ranks, key=lambda name: (ranks[name] or 9, name.casefold()))
-        pairs = suggest_adventures(current, wishlist_names=names, recent=[], catalog=[], wishlist_label="")
+        pairs = suggest_adventures(current, wishlist_names=names, recent=[], catalog=get_catalog(), wishlist_label="")
         return [
-            app_commands.Choice(name=(f"#{ranks[value]} · {value}" if ranks.get(value) else value)[:100], value=value)
-            for _, value in pairs
+            app_commands.Choice(name=(f"#{ranks[value]} · {value}" if ranks.get(value) else label)[:100], value=value)
+            for label, value in pairs
         ]
 
     async def _get_channel(self, channel_id: int):
@@ -454,7 +454,7 @@ class Sessions(commands.Cog):
 
     @wishlist_group.command(name="top", description="Choose your Top 3: the requests that count most when picking what to run.")
     @app_commands.describe(
-        adventure="One of your wishlist requests",
+        adventure="One of your requests, or a new adventure to add",
         rank="Where to put it (default #1); the others move down",
         player="Another player to set it for (admin only)",
     )
@@ -480,22 +480,38 @@ class Sessions(commands.Cog):
             )
             return
 
-        target = player or interaction.user
-        for_self = target.id == interaction.user.id
-        entries = db.get_adventure_wishlist_for_user(target.id)
-        matched = find_matching_name(adventure, [entry["adventure"] for entry in entries], get_catalog())
-        if not matched:
-            who = "You haven't" if for_self else f"{target.display_name} hasn't"
-            await interaction.response.send_message(
-                f"{who} wishlisted **{adventure.strip()}**. Add it with `/wishlist add` first.", ephemeral=True
-            )
+        if player and player.bot:
+            await interaction.response.send_message("Bots can't be wishlisted.", ephemeral=True)
             return
 
-        before = [e["adventure"] for e in sorted((e for e in entries if e.get("top_rank")), key=lambda e: e["top_rank"])]
-        new_rank = None if rank and rank.value == 0 else (rank.value if rank else 1)
-        after = db.set_adventure_wishlist_rank(target.id, matched, new_rank) or []
+        target = player or interaction.user
+        for_self = target.id == interaction.user.id
         whose = "your" if for_self else f"{target.display_name}'s"
-        await interaction.response.send_message(format_top_change(matched, before, after, whose=whose), ephemeral=True)
+        new_rank = None if rank and rank.value == 0 else (rank.value if rank else 1)
+        typed = adventure.strip()
+        if not typed:
+            await interaction.response.send_message("Please provide an adventure name.", ephemeral=True)
+            return
+
+        entries = db.get_adventure_wishlist_for_user(target.id)
+        before = [e["adventure"] for e in sorted((e for e in entries if e.get("top_rank")), key=lambda e: e["top_rank"])]
+        matched = find_matching_name(typed, [entry["adventure"] for entry in entries], get_catalog())
+        prefix = ""
+        if not matched:
+            if new_rank is None:
+                who = "You haven't" if for_self else f"{target.display_name} hasn't"
+                await interaction.response.send_message(f"{who} wishlisted **{typed}**.", ephemeral=True)
+                return
+            # Not on their list yet: add it, then put it in the requested slot.
+            matched = resolve_adventure_name(typed, _known_adventure_names(_wishlist_browse_catalog()), get_catalog())
+            db.add_adventure_wishlist(target.id, matched, target.display_name, interaction.user.id)
+            prefix = f"Added **{matched}** to {whose} wishlist.\n"
+
+        after = db.set_adventure_wishlist_rank(target.id, matched, new_rank) or []
+        message = prefix + format_top_change(matched, before, after, whose=whose)
+        if prefix and typed != matched:
+            message += f"\n-# Matched from “{typed}”."
+        await interaction.response.send_message(message, ephemeral=True)
 
     @wishlist_group.command(name="list", description="View adventure wishlist entries.")
     @app_commands.describe(
