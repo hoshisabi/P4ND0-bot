@@ -63,6 +63,37 @@ Automatically post reminders to a designated server channel as a session's start
 
 
 
+### Discord events from Warhorn
+Mirror upcoming Warhorn sessions as Discord scheduled events so the schedule shows at the top of the server, with
+Discord's own "Interested" reminders. Code: `cogs/discord_events.py`, `utils/discord_events.py`.
+
+**Decisions (2026-12-14):**
+- One way, Warhorn → Discord. Warhorn holds seats and signups, and pandodnd-tools creates sessions. Edits made to
+  these events in Discord are overwritten on the next sync, and a deleted one is recreated while its session is
+  still upcoming.
+- External events (not voice-channel events). The location field is the Warhorn session URL, so the signup link
+  is on the event card. No seat counts in the description, so events only change when the name, time or GM changes.
+- Off unless `EVENTS_GUILD_ID` is set in `.env`, so deploying the code doesn't create events by itself.
+- Sync every 5 minutes. Warhorn is fetched from 12 hours back so a session that has started isn't mistaken for a
+  cancelled one. If the fetch fails, nothing is changed. Only sessions that haven't started get created or edited.
+- The bot starts each event at its start time (that's what sends Discord's reminder to Interested users), ends it
+  at the session end (start + 4 hours if Warhorn has no end), and deletes events whose session left Warhorn.
+- Clicking Interested gets a one-time DM: Interested is only a reminder; sign up on Warhorn (link). Everyone gets
+  it, including people already signed up, because Discord users aren't linked to Warhorn users yet. Sent from the
+  `on_scheduled_event_user_add` listener, plus a catch-up pass each sync for clicks made while the bot was offline.
+  `discord_event_interest_dms` records who was sent it (claimed before sending, so both paths can't double-send);
+  people whose DMs are closed are recorded as undelivered and not retried.
+- Schema (owned here): `discord_events` (Warhorn session id → Discord event id, stored times) and
+  `discord_event_interest_dms`.
+
+**Tasks:**
+- [x] Sync loop, lifecycle (start/end/delete), Interested DMs. Tested with pytest against a fake guild and an
+      in-memory DB (`tests/test_discord_events_cog.py`); not yet run against Discord or the live database.
+- [ ] Dan: give the bot role **Manage Events**, set `EVENTS_GUILD_ID`, deploy, and check the first sync's events.
+- [ ] Open: post somewhere for people whose DMs are closed, if that turns out to matter.
+
+---
+
 ### Character Import Feature
 - [ ] **Character Import Requests:**
     - [ ] Add an "Import Needed" option to `/character add`.

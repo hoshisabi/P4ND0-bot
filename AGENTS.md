@@ -23,5 +23,10 @@ tooling conventions (`uv`, PowerShell, secrets in `.env`) and `TASKS.md` for the
 - Optional `.env` keys: `WEB_GUILD_ID` (needed only if the bot is in more than one guild), `WEB_ADMIN_DISCORD_ID`
   (stored as `added_by` on rows added from the page; otherwise NULL).
 
+## Discord events
+- `cogs/discord_events.py` mirrors upcoming Warhorn sessions as Discord scheduled events (one way) and DMs people who
+  click Interested. Off unless `.env` has `EVENTS_GUILD_ID`; the bot needs Manage Events in that guild.
+  Decisions are in `TASKS.md` under "Discord events from Warhorn".
+
 ## Notes
 - Never commit `.env`, tokens or database credentials.
