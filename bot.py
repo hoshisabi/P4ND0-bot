@@ -32,7 +32,7 @@ class P4ND0Bot(commands.Bot):
             log(f"Database initialization failed: {e}")
 
         # Load cogs
-        cogs = ['cogs.utility', 'cogs.characters', 'cogs.warhorn', 'cogs.rss', 'cogs.sessions', 'cogs.announcements']
+        cogs = ['cogs.utility', 'cogs.characters', 'cogs.warhorn', 'cogs.rss', 'cogs.sessions', 'cogs.announcements', 'cogs.discord_events']
         for cog in cogs:
             try:
                 await self.load_extension(cog)

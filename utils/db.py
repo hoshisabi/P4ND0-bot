@@ -190,6 +190,27 @@ def init_schema():
                 last_seen_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
             ) CHARACTER SET utf8mb4
         """)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS discord_events (
+                warhorn_session_id VARCHAR(255) NOT NULL PRIMARY KEY,
+                guild_id BIGINT NOT NULL,
+                discord_event_id BIGINT NOT NULL UNIQUE,
+                session_name VARCHAR(255) NOT NULL,
+                warhorn_url VARCHAR(500) NOT NULL,
+                starts_at TIMESTAMP NOT NULL,
+                ends_at TIMESTAMP NOT NULL,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+            ) CHARACTER SET utf8mb4
+        """)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS discord_event_interest_dms (
+                discord_event_id BIGINT NOT NULL,
+                discord_user_id BIGINT NOT NULL,
+                delivered TINYINT(1) NULL,
+                claimed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (discord_event_id, discord_user_id)
+            ) CHARACTER SET utf8mb4
+        """)
         cursor.execute("DROP TABLE IF EXISTS player_wishlist")
         cursor.execute("DROP TABLE IF EXISTS session_wishlist")
         conn.commit()
@@ -665,6 +686,131 @@ def get_recent_warhorn_sessions(limit: int = 8, now: datetime | None = None) -> 
         for row in rows
     ]
     return select_recent_past_sessions(nodes, limit=limit, now=now)
+
+
+# --- Discord scheduled events mirrored from Warhorn ---
+
+_DISCORD_EVENT_COLUMNS = (
+    "warhorn_session_id, guild_id, discord_event_id, session_name, warhorn_url, starts_at, ends_at"
+)
+
+
+def get_discord_events() -> list[dict]:
+    conn = _connect()
+    try:
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(f"SELECT {_DISCORD_EVENT_COLUMNS} FROM discord_events")
+        rows = cursor.fetchall()
+        cursor.close()
+        return rows
+    finally:
+        conn.close()
+
+
+def get_discord_event_by_event_id(discord_event_id: int) -> dict | None:
+    conn = _connect()
+    try:
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            f"SELECT {_DISCORD_EVENT_COLUMNS} FROM discord_events WHERE discord_event_id=%s",
+            (discord_event_id,),
+        )
+        row = cursor.fetchone()
+        cursor.close()
+        return row
+    finally:
+        conn.close()
+
+
+def save_discord_event(
+    warhorn_session_id: str,
+    guild_id: int,
+    discord_event_id: int,
+    session_name: str,
+    warhorn_url: str,
+    starts_at: datetime,
+    ends_at: datetime,
+) -> None:
+    conn = _connect()
+    try:
+        cursor = conn.cursor()
+        cursor.execute(
+            f"""INSERT INTO discord_events ({_DISCORD_EVENT_COLUMNS})
+               VALUES (%s, %s, %s, %s, %s, %s, %s)
+               ON DUPLICATE KEY UPDATE
+                   guild_id = VALUES(guild_id),
+                   discord_event_id = VALUES(discord_event_id),
+                   session_name = VALUES(session_name),
+                   warhorn_url = VALUES(warhorn_url),
+                   starts_at = VALUES(starts_at),
+                   ends_at = VALUES(ends_at)""",
+            (
+                warhorn_session_id,
+                guild_id,
+                discord_event_id,
+                session_name,
+                warhorn_url,
+                _warhorn_dt_to_db(starts_at),
+                _warhorn_dt_to_db(ends_at),
+            ),
+        )
+        conn.commit()
+        cursor.close()
+    finally:
+        conn.close()
+
+
+def remove_discord_event(warhorn_session_id: str) -> None:
+    """Forget a mirrored event and the record of who was sent the Interested DM for it."""
+    conn = _connect()
+    try:
+        cursor = conn.cursor()
+        cursor.execute(
+            """DELETE d FROM discord_event_interest_dms d
+               JOIN discord_events e ON e.discord_event_id = d.discord_event_id
+               WHERE e.warhorn_session_id=%s""",
+            (warhorn_session_id,),
+        )
+        cursor.execute("DELETE FROM discord_events WHERE warhorn_session_id=%s", (warhorn_session_id,))
+        conn.commit()
+        cursor.close()
+    finally:
+        conn.close()
+
+
+def claim_interest_dm(discord_event_id: int, discord_user_id: int) -> bool:
+    """Record that this user is getting the Interested DM for this event.
+
+    Returns False if they already got (or are getting) it, so the listener and
+    the catch-up loop can't both send one.
+    """
+    conn = _connect()
+    try:
+        cursor = conn.cursor()
+        cursor.execute(
+            "INSERT IGNORE INTO discord_event_interest_dms (discord_event_id, discord_user_id) VALUES (%s, %s)",
+            (discord_event_id, discord_user_id),
+        )
+        claimed = cursor.rowcount == 1
+        conn.commit()
+        cursor.close()
+        return claimed
+    finally:
+        conn.close()
+
+
+def set_interest_dm_delivered(discord_event_id: int, discord_user_id: int, delivered: bool) -> None:
+    conn = _connect()
+    try:
+        cursor = conn.cursor()
+        cursor.execute(
+            "UPDATE discord_event_interest_dms SET delivered=%s WHERE discord_event_id=%s AND discord_user_id=%s",
+            (1 if delivered else 0, discord_event_id, discord_user_id),
+        )
+        conn.commit()
+        cursor.close()
+    finally:
+        conn.close()
 
 
 # --- Session Character Selections ---
