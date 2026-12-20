@@ -9,6 +9,30 @@ info): https://billing.sparkedhost.com/clientarea.php
 
 To directly access the panel, the url is: https://control.sparkedhost.us/server/21d23a9f
 
+## Wishlist admin page
+
+A local web page for managing the adventure wishlist (add for several players at once, rename/merge, Top 3,
+"played it" cleanup). It runs on your own machine, not on the bot host.
+
+1. Make sure `.env` in the repo root has the bot's database and Discord settings (`DATABASE_HOST`, `DATABASE_USER`,
+   `DATABASE_PASS`, `DATABASE_NAME`, `DISCORD_TOKEN`).
+2. From the repo root, run:
+
+   ```powershell
+   uv run --group web python -m web
+   ```
+
+3. Open http://127.0.0.1:8765 in a browser. Press `Ctrl+C` in the terminal to stop it.
+
+Options: `--port 9000` to use another port, `--reload` to restart on code changes.
+
+Things to know:
+
+- It reads and writes the **live** bot database. Changes show up in the bot immediately.
+- It listens on 127.0.0.1 only and has no login, so only this machine can reach it.
+- Optional `.env` keys: `WEB_GUILD_ID` (needed only if the bot is in more than one server) and `WEB_ADMIN_DISCORD_ID`
+  (your Discord id, recorded as `added_by` on rows added from the page).
+
 ## Troubleshooting
 
 ### Missing Slash Commands
