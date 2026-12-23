@@ -7,7 +7,7 @@ from discord.ext import commands, tasks
 
 from utils import db
 from utils.log import log
-from utils.warhorn_api import WarhornClient, parse_warhorn_dt
+from utils.warhorn_api import WarhornClient, format_play_location, parse_warhorn_dt
 
 EASTERN = ZoneInfo("America/New_York")
 WARHORN_SLUG = "pandodnd"
@@ -101,10 +101,15 @@ class Announcements(commands.Cog):
             ("starting",      starts_at,                         f"🎲 **{name}** is **starting now**! Good luck everyone!"),
         ]
 
+        play_location = format_play_location(session)
+
         for ann_type, target, message in reminders:
             if target <= now < target + ANNOUNCEMENT_WINDOW:
                 if not db.has_announcement_fired(session_id, ann_type):
-                    await channel.send(message)
+                    if play_location:
+                        message += f"\n🗺️ **Where:** {play_location}"
+                    # suppress_embeds: the line is a link to click, not a page to preview.
+                    await channel.send(message, suppress_embeds=True)
                     db.mark_announcement_fired(session_id, ann_type)
                     log(f"[Announcements] Fired {ann_type} for {session_id}")
 
@@ -127,6 +132,10 @@ class Announcements(commands.Cog):
         )
         embed.add_field(name="When", value=f"<t:{unix_ts}:F>", inline=True)
         embed.add_field(name="GM", value=gm, inline=True)
+
+        play_location = format_play_location(session)
+        if play_location:
+            embed.add_field(name="Where", value=play_location, inline=False)
 
         players = [s["user"]["name"] for s in session.get("playerSignups", [])]
         if players:
