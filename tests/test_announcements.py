@@ -45,3 +45,11 @@ def test_reminder_links_the_game_table():
 
 def test_reminder_without_game_table_has_no_where_line():
     assert "Where" not in reminder([])
+
+
+def test_abilities_text_links_the_wishlist_page_and_fits_an_embed_field():
+    from cogs.announcements import ABILITIES_TEXT
+    from utils.wishlist_format import WISHLIST_WEB_URL
+
+    assert f"]({WISHLIST_WEB_URL})" in ABILITIES_TEXT
+    assert len(ABILITIES_TEXT) <= 1024

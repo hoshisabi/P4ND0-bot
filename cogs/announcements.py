@@ -8,6 +8,7 @@ from discord.ext import commands, tasks
 from utils import db
 from utils.log import log
 from utils.warhorn_api import WarhornClient, format_play_location, parse_warhorn_dt
+from utils.wishlist_format import WISHLIST_WEB_URL
 
 EASTERN = ZoneInfo("America/New_York")
 WARHORN_SLUG = "pandodnd"
@@ -24,6 +25,7 @@ ABILITIES_TEXT = (
     "• `/wishlist browse` — see adventures others requested\n"
     "• `/wishlist add` — join by number or request a new adventure\n"
     "• `/wishlist top` — choose your Top 3, the requests that count most\n"
+    f"• [Your wishlist on the web]({WISHLIST_WEB_URL}) — add, remove and rank in your browser\n"
     "*Use `/help` for the full command list.*"
 )
 
