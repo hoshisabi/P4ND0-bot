@@ -14,10 +14,9 @@
     if (button && !confirm(button.dataset.confirm)) event.preventDefault();
   });
 
-  // Wishlist tab only: the add form and its player picker.
-  if ($("#add-panel")) {
-    // --- adventure suggestions ---
-    const input = $("#adventure-input");
+  // --- adventure suggestions (admin Wishlist tab and the player page) ---
+  const input = $("#adventure-input");
+  if (input) {
     const list = $("#suggestions");
     const fitsTwoHours = $("#fits-2h");
     let timer = null;
@@ -62,8 +61,11 @@
       }
     });
 
-    // --- player picker ---
-    const picker = $("#picker");
+  }
+
+  // --- player picker (admin Wishlist tab only) ---
+  const picker = $("#picker");
+  if (picker) {
     const pickedCount = $("#picked-count");
     const updateCount = () => {
       const n = $$("input:checked", picker).length;

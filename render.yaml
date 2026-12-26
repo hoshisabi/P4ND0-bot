@@ -1,4 +1,4 @@
-# Render Blueprint: temporary hosting check (web/hosting_check.py). See "Hosted player page" in TASKS.md.
+# Render Blueprint for the player wishlist page (web/player.py). See "Hosted player page" in TASKS.md.
 # Do not point startCommand at web.app: that is the admin page, and it has no login.
 services:
   - type: web
@@ -9,10 +9,11 @@ services:
     branch: master
     autoDeployTrigger: "off"  # pushes for the bot shouldn't redeploy this
     buildCommand: uv sync --locked --group web
-    startCommand: uv run --no-sync uvicorn web.hosting_check:app --host 0.0.0.0 --port $PORT
+    startCommand: uv run --no-sync uvicorn web.player:create_app --factory --host 0.0.0.0 --port $PORT
     healthCheckPath: /healthz
     envVars:
-      # sync: false = Render asks for the value; nothing secret is stored here.
+      # sync: false = the value is entered in the Render dashboard; nothing secret is stored here.
+      # Render only asks for these when the Blueprint is first created. Add later ones under the service's Environment.
       - key: DATABASE_HOST
         sync: false
       - key: DATABASE_NAME
@@ -21,3 +22,11 @@ services:
         sync: false
       - key: DATABASE_PASS
         sync: false
+      - key: DISCORD_CLIENT_ID
+        sync: false
+      - key: DISCORD_CLIENT_SECRET
+        sync: false
+      - key: WEB_GUILD_ID
+        sync: false
+      - key: SESSION_SECRET
+        generateValue: true

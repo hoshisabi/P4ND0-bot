@@ -23,6 +23,14 @@ tooling conventions (`uv`, PowerShell, secrets in `.env`) and `TASKS.md` for the
 - Optional `.env` keys: `WEB_GUILD_ID` (needed only if the bot is in more than one guild), `WEB_ADMIN_DISCORD_ID`
   (stored as `added_by` on rows added from the page; otherwise NULL).
 
+## Player page (`web/player.py`, hosted on Render)
+- Players sign in with Discord and edit their own wishlist. Run locally: `uv run --group web python -m web.player` →
+  http://127.0.0.1:8765 (same port as the admin page, because Discord only accepts registered redirect URLs).
+- The Discord id comes from the signed session, never from a form or URL. Keep it that way for new routes.
+- `render.yaml` must never start `web.app`: the admin page has no login.
+- Settings: `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET`, `WEB_GUILD_ID`; hosted also `SESSION_SECRET`, and
+  `PLAYER_WEB_URL` for a custom domain.
+
 ## Discord events
 - `cogs/discord_events.py` mirrors upcoming Warhorn sessions as Discord scheduled events (one way) and DMs people who
   click Interested. Off unless `.env` has `EVENTS_GUILD_ID`; the bot needs Manage Events in that guild.

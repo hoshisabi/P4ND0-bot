@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>My Wishlist</title>
+  <link rel="stylesheet" href="/static/app.css?v={{ asset_version() }}">
+</head>
+<body>
+{% macro entry_row(a) %}
+  <article class="row my-row">
+    <form method="post" action="/rank" class="inline">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="adventure" value="{{ a.adventure }}">
+      <select name="rank" data-autosubmit aria-label="Rank for {{ a.adventure }}">
+        <option value="" {% if not a.rank %}selected{% endif %}>—</option>
+        {% for n in ranks %}<option value="{{ n }}" {% if a.rank == n %}selected{% endif %}>#{{ n }}</option>{% endfor %}
+      </select>
+      <noscript><button type="submit">Save</button></noscript>
+    </form>
+    <div class="my-name">
+      <h3>{{ a.adventure }}</h3>
+      {% if a.hours or a.tier or a.last_run %}
+      <p class="badges">
+        {% if a.hours %}<span class="badge">{{ a.hours }}h</span>{% endif %}
+        {% if a.tier %}<span class="badge">T{{ a.tier }}</span>{% endif %}
+        {% if a.last_run %}<span class="badge accent">ran {{ a.last_run|date }}</span>{% endif %}
+      </p>
+      {% endif %}
+    </div>
+    <form method="post" action="/remove" class="inline">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="adventure" value="{{ a.adventure }}">
+      <button type="submit" class="danger" aria-label="Remove {{ a.adventure }}"
+              data-confirm="Remove {{ a.adventure }} from your wishlist?">Remove</button>
+    </form>
+  </article>
+{% endmacro %}
+
+<header class="top">
+  <div>
+    <h1>My Wishlist</h1>
+    <p class="meta">Adventures you'd like to play with PandoDnD</p>
+  </div>
+  {% if player %}
+  <form method="post" action="/logout" class="signed-in">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <span>{{ player.name }}</span>
+    <button type="submit">Sign out</button>
+  </form>
+  {% endif %}
+</header>
+
+{% if flash %}<p class="flash {{ flash[1] }}" role="status">{{ flash[0] }}</p>{% endif %}
+
+{% if player %}
+<main>
+  <section class="panel">
+    <h2>Add an adventure</h2>
+    <form method="post" action="/add" autocomplete="off">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label class="field">
+        <span>Adventure</span>
+        <div class="combo">
+          <input name="adventure" id="adventure-input" maxlength="255" placeholder="Name or code, e.g. spider hunt" required>
+          <ul class="suggestions" id="suggestions" hidden></ul>
+        </div>
+      </label>
+      <label class="inline-check"><input type="checkbox" id="fits-2h" checked> Only suggest catalog adventures that fit 2 hours</label>
+      <button type="submit" class="primary">Add</button>
+    </form>
+  </section>
+
+  <div>
+    <section class="sheet-group">
+      <div class="sheet-head">
+        <h2>Top 3 <span class="count">{{ top|length }}</span></h2>
+        <span class="sub">these count most when choosing what to run</span>
+      </div>
+      {% for a in top %}{{ entry_row(a) }}{% else %}
+      <p class="empty">{% if others %}Give an adventure below a rank to put it here.{% else %}Your list is empty. The first three adventures you add go here.{% endif %}</p>
+      {% endfor %}
+    </section>
+    {% if others %}
+    <section class="sheet-group">
+      <div class="sheet-head">
+        <h2>Also interested <span class="count">{{ others|length }}</span></h2>
+        <span class="sub">pick a rank to move one into your Top 3</span>
+      </div>
+      {% for a in others %}{{ entry_row(a) }}{% endfor %}
+    </section>
+    {% endif %}
+  </div>
+</main>
+<script src="/static/app.js?v={{ asset_version() }}"></script>
+{% else %}
+<main class="single">
+  <section class="sheet">
+    <h2>Sign in to see your list</h2>
+    <p>Add, remove and rank the adventures you want to play. It's the same list as <code>/wishlist</code> in Discord.</p>
+    <p><a class="button primary" href="/login">Sign in with Discord</a></p>
+    <p class="hint">Discord will share your name and your PandoDnD server profile, including your roles. This page keeps only your Discord id and display name.</p>
+  </section>
+</main>
+{% endif %}
+</body>
+</html>

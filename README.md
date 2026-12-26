@@ -33,6 +33,14 @@ Things to know:
 - Optional `.env` keys: `WEB_GUILD_ID` (needed only if the bot is in more than one server) and `WEB_ADMIN_DISCORD_ID`
   (your Discord id, recorded as `added_by` on rows added from the page).
 
+## Player wishlist page
+
+Players sign in with Discord and add, remove and rank their own wishlist. Hosted on Render from `render.yaml`.
+
+To run it on your own machine, set `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` and `WEB_GUILD_ID` in `.env`, stop the
+admin page if it's running (they share a port), then run `uv run --group web python -m web.player` and open
+http://127.0.0.1:8765. It edits the **live** database.
+
 ## Troubleshooting
 
 ### Missing Slash Commands

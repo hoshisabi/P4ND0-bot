@@ -7,29 +7,22 @@ cross-site form posts. It reads and writes the live bot database.
 import asyncio
 import os
 from contextlib import asynccontextmanager
-from datetime import datetime
-from pathlib import Path
-from urllib.parse import urlencode, urlparse
+from urllib.parse import urlencode
 
 from dotenv import load_dotenv
 from starlette.applications import Starlette
 from starlette.middleware import Middleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.requests import Request
-from starlette.responses import JSONResponse, PlainTextResponse, RedirectResponse
+from starlette.responses import JSONResponse, RedirectResponse
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
-from starlette.templating import Jinja2Templates
 
 from utils import db
 from utils.adventure_catalog import (
-    fetch_catalog,
     find_matching_name,
     get_catalog,
-    load_prepped_names,
-    mark_prepped,
     resolve_adventure_name,
-    set_catalog,
     suggest_adventures,
     SUGGESTED_HOURS,
 )
@@ -37,8 +30,8 @@ from utils.log import log
 from utils.warhorn_api import parse_warhorn_dt
 from utils.wishlist_format import build_browse_catalog, build_wishlist_catalog
 from web import discord_members
+from web.common import HERE, SameOriginPostMiddleware, load_catalog, recent_choices, templates
 from web.wishlist_view import (
-    EASTERN,
     build_adventure_rows,
     build_player_rows,
     build_run_next,
@@ -46,57 +39,16 @@ from web.wishlist_view import (
     picker_players,
 )
 
-HERE = Path(__file__).resolve().parent
 ACTIVE_WEEKS_CHOICES = (4, 6, 8, 12)
 DEFAULT_ACTIVE_WEEKS = 6
 TABS = ("plan", "cleanup", "wishlist")
 DEFAULT_TAB = "plan"
 LOCAL_HOSTS = ["127.0.0.1", "localhost"]
-templates = Jinja2Templates(directory=HERE / "templates")
-
-
-def _fmt_date(value) -> str:
-    if not value:
-        return ""
-    if value.tzinfo:
-        value = value.astimezone(EASTERN)
-    return f"{value:%b} {value.day}, {value:%Y}"
-
-
-def _fmt_short_date(value) -> str:
-    """``Nov 25``, with the year only when it isn't this year."""
-    if not value:
-        return ""
-    if value.tzinfo:
-        value = value.astimezone(EASTERN)
-    if value.year == datetime.now(EASTERN).year:
-        return f"{value:%b} {value.day}"
-    return _fmt_date(value)
-
-
-def _asset_version() -> str:
-    """Changes whenever a static file changes, so browsers don't keep a stale stylesheet or script."""
-    return str(max(int(path.stat().st_mtime) for path in (HERE / "static").iterdir()))
-
-
-templates.env.filters["date"] = _fmt_date
-templates.env.filters["shortdate"] = _fmt_short_date
-templates.env.globals["asset_version"] = _asset_version
 
 
 def _admin_id() -> int | None:
     raw = os.getenv("WEB_ADMIN_DISCORD_ID", "").strip()
     return int(raw) if raw.isdigit() else None
-
-
-def _load_catalog() -> None:
-    try:
-        entries = fetch_catalog()
-        prepped = mark_prepped(entries, load_prepped_names())
-        set_catalog(entries)
-        log(f"[web] Loaded {len(entries)} catalog adventures ({prepped} prepped).")
-    except Exception as exc:
-        log(f"[web] Catalog fetch failed; suggestions will only use wishlist and recent sessions: {exc}")
 
 
 def _nav(params) -> dict[str, str]:
@@ -126,13 +78,6 @@ def _known_names(entries: list[dict]) -> dict[int, str]:
     members, _ = discord_members.get_members()
     return {p["id"]: p["name"] for p in picker_players(members, entries)}
 
-
-def _recent_choices(recent: list[dict]) -> list[tuple[str, str]]:
-    pairs = []
-    for session in recent:
-        played = parse_warhorn_dt(session["startsAt"]).astimezone(EASTERN)
-        pairs.append((session["name"], f"{played:%b} {played.day}"))
-    return pairs
 
 
 # --- pages ---
@@ -180,7 +125,7 @@ def suggest(request: Request):
     pairs = suggest_adventures(
         query,
         wishlist_names=wishlist_names,
-        recent=_recent_choices(db.get_recent_warhorn_sessions(limit=8)),
+        recent=recent_choices(db.get_recent_warhorn_sessions(limit=8)),
         catalog=get_catalog(),
         session_hours=None if request.query_params.get("any_length") == "1" else SUGGESTED_HOURS,
     )
@@ -298,35 +243,13 @@ async def refresh_members(request: Request):
     return _back(_nav(form), error or "Reloaded Discord members.", "err" if error else "ok")
 
 
-# --- safety ---
-
-class SameOriginPostMiddleware:
-    """Reject cross-site POSTs. With no login, any web page could otherwise post a form to localhost."""
-
-    def __init__(self, app):
-        self.app = app
-
-    async def __call__(self, scope, receive, send):
-        if scope["type"] == "http" and scope["method"] == "POST":
-            headers = {k.decode().lower(): v.decode() for k, v in scope["headers"]}
-            origin = headers.get("origin")
-            host = headers.get("host", "")
-            fetch_site = headers.get("sec-fetch-site")
-            cross_origin = origin is not None and urlparse(origin).netloc != host
-            if cross_origin or fetch_site == "cross-site":
-                response = PlainTextResponse("Cross-site request refused.", status_code=403)
-                await response(scope, receive, send)
-                return
-        await self.app(scope, receive, send)
-
-
 @asynccontextmanager
 async def lifespan(app):
     load_dotenv()
     ranked = await asyncio.to_thread(db.migrate_wishlist_top_rank)
     if ranked:
         log(f"[web] Added wishlist Top 3 columns; ranked {ranked} entries from each player's oldest requests.")
-    asyncio.get_running_loop().run_in_executor(None, _load_catalog)
+    asyncio.get_running_loop().run_in_executor(None, load_catalog)
     yield
 
 

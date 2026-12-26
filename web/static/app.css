@@ -248,3 +248,16 @@ main.single { display: block; max-width: 980px; }
   flex: 0 1 auto; padding: .5rem .4rem; border: 1px solid var(--border); border-radius: 8px;
   background: var(--surface-2); color: var(--text); font: inherit;
 }
+
+/* Player page */
+a.button { display: inline-block; padding: .5rem 1rem; border-radius: 8px; text-decoration: none; font-weight: 600; }
+a.button.primary { background: var(--accent); color: var(--surface); }
+.signed-in { display: flex; align-items: center; gap: .75rem; }
+.my-row { display: flex; align-items: center; gap: .9rem; }
+.my-row .my-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.my-row .badges { margin: .3rem 0 0; }
+.my-row select {
+  padding: .35rem .3rem; border: 1px solid var(--border); border-radius: 8px;
+  background: var(--surface-2); color: var(--text); font: inherit;
+}
+.sheet-group { margin-bottom: 1.5rem; }
