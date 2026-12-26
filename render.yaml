@@ -1,0 +1,23 @@
+# Render Blueprint: temporary hosting check (web/hosting_check.py). See "Hosted player page" in TASKS.md.
+# Do not point startCommand at web.app: that is the admin page, and it has no login.
+services:
+  - type: web
+    name: p4nd0-wishlist
+    runtime: python
+    plan: free
+    region: virginia  # the database host is db-ash-04 (Ashburn)
+    branch: master
+    autoDeployTrigger: "off"  # pushes for the bot shouldn't redeploy this
+    buildCommand: uv sync --locked --group web
+    startCommand: uv run --no-sync uvicorn web.hosting_check:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /healthz
+    envVars:
+      # sync: false = Render asks for the value; nothing secret is stored here.
+      - key: DATABASE_HOST
+        sync: false
+      - key: DATABASE_NAME
+        sync: false
+      - key: DATABASE_USER
+        sync: false
+      - key: DATABASE_PASS
+        sync: false

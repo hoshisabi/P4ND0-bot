@@ -154,11 +154,44 @@ adding means typing names, and trimming or fixing other players' entries takes o
 
 **Next:**
 - [ ] Use it for a few weeks, note what's still clunky.
-- [ ] Pick a host (VPS, blueglow on the LAN, or a Python PaaS) and add Discord OAuth before exposing it anywhere.
-- [ ] Player view: players sign in with Discord and edit their own list.
+- [x] Pick a host: Render (2026-12-26). See "Hosted player page (Render)" below.
+- [ ] Player view: players sign in with Discord and edit their own list. Tracked in "Hosted player page (Render)".
 - [x] "Played it" section: wishlist entries whose player /gotime logged in a session of that adventure. Pre-checked
       only when the session came after the request; nothing is removed until "Remove checked". Only covers sessions
       where /gotime ran and players who were in voice then.
+
+### Hosted player page (Render)
+Players sign in with Discord and add, remove and rank their own wishlist entries on a web page.
+
+**Decisions (2026-12-26):**
+- Host on Render, not Sparked Host: HTTPS is included. The bot and MySQL database stay on Sparked Host. Start on the
+  free plan (sleeps after 15 idle minutes, about a minute to wake); the smallest always-on instance is $7/month.
+- Hosting check first (`web/hosting_check.py`, `render.yaml`): a public page with no login that says only whether
+  Render can reach the database and whether the connection is encrypted.
+- The admin page (`web.app`) stays local. The player page is a separate app, and takes the Discord id from the
+  signed-in session, never from the form or URL.
+- Custom domain is a subdomain with a CNAME record to Render; existing GitHub Pages records don't change.
+
+**Tasks:**
+- [x] Build the hosting check page and Render Blueprint.
+- [ ] Deploy it: push, then in Render choose New > Blueprint, pick this repo, and enter the four `DATABASE_*` values.
+- [ ] Confirm the page says the database is reachable. If it isn't, look for an IP allowlist on Sparked Host.
+      "Connection encrypted: no" is expected for now (next item).
+- [ ] Resolve the unencrypted database connection before building the login. Found 2026-12-26: the Sparked MariaDB
+      server has TLS disabled (`have_ssl = DISABLED`), so no client setting can turn it on. Queries and results cross
+      the internet in plain text, including from the local admin page today. The password itself is sent as a
+      challenge response (`mysql_native_password`), not in plain text. Options: ask Sparked Host to enable TLS, move
+      the database to a host with TLS, or accept it for this data. Never store sessions or OAuth tokens in it.
+- [ ] Discord OAuth: `identify` scope, `state` check, signed Secure/HttpOnly session cookie, server membership check.
+      Needs a client secret and a redirect URL in the Discord developer portal.
+- [ ] Player page: view, add, remove and rank own entries, with CSRF protection on every POST.
+- [ ] Point `render.yaml` at the player page and remove the hosting check.
+- [ ] Add the custom domain in Render, the CNAME record in DNS, and the new redirect URL in Discord.
+
+**Open:**
+- Is ranking the Top 3 enough, or should players order the whole list? The second needs a schema change and a decision
+  on how it affects "Run next".
+- Domain: `wishlist.hoshisabi.com` or `wishlist.pandodnd.com` (both sites are on GitHub Pages now).
 
 ### Wishlist Top 3 and "Run next" planning
 Two players hold 49 of the 69 wishlist entries (2026-11-29), so raw request counts let a long list act as an advance
