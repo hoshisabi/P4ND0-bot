@@ -177,11 +177,14 @@ Players sign in with Discord and add, remove and rank their own wishlist entries
 - [ ] Deploy it: push, then in Render choose New > Blueprint, pick this repo, and enter the four `DATABASE_*` values.
 - [ ] Confirm the page says the database is reachable. If it isn't, look for an IP allowlist on Sparked Host.
       "Connection encrypted: no" is expected for now (next item).
-- [ ] Resolve the unencrypted database connection before building the login. Found 2026-12-26: the Sparked MariaDB
+- [x] Decide on the unencrypted database connection. Found 2026-12-26: the Sparked MariaDB
       server has TLS disabled (`have_ssl = DISABLED`), so no client setting can turn it on. Queries and results cross
       the internet in plain text, including from the local admin page today. The password itself is sent as a
-      challenge response (`mysql_native_password`), not in plain text. Options: ask Sparked Host to enable TLS, move
-      the database to a host with TLS, or accept it for this data. Never store sessions or OAuth tokens in it.
+      challenge response (`mysql_native_password`), not in plain text. Decided 2026-12-26: accept it for now, since the
+      local admin page already connects this way. Never store sessions or OAuth tokens in this database.
+- [ ] Later: if we move to a paid Render plan, consider moving the database there. Render's managed database is
+      Postgres, so that means either porting the MySQL queries in `utils/db.py` or running MySQL as a private service
+      with a disk. A private service isn't reachable from Sparked Host, so the bot would have to move to Render too.
 - [ ] Discord OAuth: `identify` scope, `state` check, signed Secure/HttpOnly session cookie, server membership check.
       Needs a client secret and a redirect URL in the Discord developer portal.
 - [ ] Player page: view, add, remove and rank own entries, with CSRF protection on every POST.
