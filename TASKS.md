@@ -196,7 +196,8 @@ Players sign in with Discord and add, remove and rank their own wishlist entries
 - [x] Hosted admin page at `/admin/` on the same site. Only Dan's Discord account, fixed in code; no list or setting.
       Asks for a new sign-in after 12 hours. The bot token stays off Render, so the player picker offers people on the
       wishlist or in a logged session, not every server member. The local page still works and has the full list.
-- [ ] Deploy the hosted admin page and check it on Render with a real sign-in.
+- [x] Deployed the hosted admin page 2026-12-26. Signed-out requests to every admin route are refused on Render; Dan
+      checked it with a real sign-in. Needed a manual deploy in Render: a push alone didn't start one.
 - [ ] Add the custom domain in Render, the CNAME record in DNS, the new redirect URL in Discord, and
       `PLAYER_WEB_URL` in Render's Environment. Then change `WISHLIST_WEB_URL` in `utils/wishlist_format.py`.
 
