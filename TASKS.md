@@ -168,7 +168,7 @@ Players sign in with Discord and add, remove and rank their own wishlist entries
   free plan (sleeps after 15 idle minutes, about a minute to wake); the smallest always-on instance is $7/month.
 - Hosting check first (`web/hosting_check.py`, `render.yaml`): a public page with no login that says only whether
   Render can reach the database and whether the connection is encrypted.
-- The admin page (`web.app`) stays local. The player page is a separate app, and takes the Discord id from the
+- The admin page (`web.app`) stays local (changed the same day, see "Hosted admin page" below). The player page is a separate app, and takes the Discord id from the
   signed-in session, never from the form or URL.
 - Custom domain is a subdomain with a CNAME record to Render; existing GitHub Pages records don't change.
 
@@ -193,6 +193,10 @@ Players sign in with Discord and add, remove and rank their own wishlist entries
       A `401` from `oauth2/token` in Render's log means `DISCORD_CLIENT_SECRET` there doesn't match Discord's.
 - [x] Adds and removes on the hosted page show up in Discord (Dan checked 2026-12-26).
 - [x] `/wishlist` replies about your own list link to the page. Needs a bot deploy to appear in Discord.
+- [x] Hosted admin page at `/admin/` on the same site. Only Dan's Discord account, fixed in code; no list or setting.
+      Asks for a new sign-in after 12 hours. The bot token stays off Render, so the player picker offers people on the
+      wishlist or in a logged session, not every server member. The local page still works and has the full list.
+- [ ] Deploy the hosted admin page and check it on Render with a real sign-in.
 - [ ] Add the custom domain in Render, the CNAME record in DNS, the new redirect URL in Discord, and
       `PLAYER_WEB_URL` in Render's Environment. Then change `WISHLIST_WEB_URL` in `utils/wishlist_format.py`.
 

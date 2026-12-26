@@ -7,11 +7,12 @@
   <link rel="stylesheet" href="/static/app.css?v={{ asset_version() }}">
 </head>
 <body>
-{# Hidden fields that bring every form back to the same tab, list view and activity window. #}
+{# Every POST form needs these: the way back to the same tab, list view and activity window, and (hosted) the form token. #}
 {% macro nav_fields() -%}
   <input type="hidden" name="tab" value="{{ tab }}">
   <input type="hidden" name="view" value="{{ view }}">
   <input type="hidden" name="weeks" value="{{ weeks }}">
+  {% if csrf %}<input type="hidden" name="csrf" value="{{ csrf }}">{% endif %}
 {%- endmacro %}
 
 {% macro adventure_row(a) %}
@@ -31,7 +32,7 @@
           {% if a.first_added %}<small>requested since {{ a.first_added|date }}</small>{% endif %}
         </p>
 
-        <form method="post" action="/remove" class="requesters">
+        <form method="post" action="{{ base }}/remove" class="requesters">
           {{ nav_fields() }}
           <input type="hidden" name="adventure" value="{{ a.adventure }}">
           <div class="people">
@@ -52,7 +53,7 @@
         {% if a.suggested_name or a.duplicates %}
         <div class="fixes">
           {% if a.suggested_name %}
-          <form method="post" action="/rename" class="inline">
+          <form method="post" action="{{ base }}/rename" class="inline">
             {{ nav_fields() }}
             <input type="hidden" name="old" value="{{ a.adventure }}">
             <input type="hidden" name="new" value="{{ a.suggested_name }}">
@@ -60,7 +61,7 @@
           </form>
           {% endif %}
           {% for d in a.duplicates %}
-          <form method="post" action="/rename" class="inline">
+          <form method="post" action="{{ base }}/rename" class="inline">
             {{ nav_fields() }}
             <input type="hidden" name="old" value="{{ a.adventure }}">
             <input type="hidden" name="new" value="{{ d }}">
@@ -72,7 +73,7 @@
 
         <details>
           <summary>Rename or merge</summary>
-          <form method="post" action="/rename" class="inline rename">
+          <form method="post" action="{{ base }}/rename" class="inline rename">
             {{ nav_fields() }}
             <input type="hidden" name="old" value="{{ a.adventure }}">
             <input name="new" value="{{ a.adventure }}" list="adventure-names" required>
@@ -91,15 +92,19 @@
       · {% if catalog_count %}{{ catalog_count }} catalog adventures{% else %}catalog not loaded yet (reload in a few seconds){% endif %}
     </p>
   </div>
+  {% if hosted %}
+  <div class="signed-in"><p class="live">Live bot database</p><a class="link" href="/">My wishlist</a></div>
+  {% else %}
   <p class="live">Live bot database · local only</p>
+  {% endif %}
 </header>
 
 <nav class="sections" aria-label="Activities">
-  <a href="/?tab=plan&weeks={{ weeks }}" {% if tab == 'plan' %}aria-current="page"{% endif %}>
+  <a href="{{ base }}/?tab=plan&weeks={{ weeks }}" {% if tab == 'plan' %}aria-current="page"{% endif %}>
     Plan <span class="count">{{ run_next|length }}</span><small>what to run next</small></a>
-  <a href="/?tab=cleanup&weeks={{ weeks }}" {% if tab == 'cleanup' %}aria-current="page"{% endif %}>
+  <a href="{{ base }}/?tab=cleanup&weeks={{ weeks }}" {% if tab == 'cleanup' %}aria-current="page"{% endif %}>
     Clean up <span class="count {{ 'warn' if cleanup_count else '' }}">{{ cleanup_count }}</span><small>played, misnamed, duplicates</small></a>
-  <a href="/?tab=wishlist&view={{ view }}&weeks={{ weeks }}" {% if tab == 'wishlist' %}aria-current="page"{% endif %}>
+  <a href="{{ base }}/?tab=wishlist&view={{ view }}&weeks={{ weeks }}" {% if tab == 'wishlist' %}aria-current="page"{% endif %}>
     Wishlist <span class="count">{{ entry_count }}</span><small>add, rank, remove</small></a>
 </nav>
 
@@ -130,7 +135,7 @@
           {% if info and info.tier %}<span class="badge">T{{ info.tier }}</span>{% endif %}
           {% if info and info.prepped %}<span class="badge good">prepped</span>{% endif %}
           {% if info and info.last_run %}<span class="badge accent">ran {{ info.last_run|date }}</span>{% endif %}
-          <a class="link" href="/?tab=wishlist&weeks={{ weeks }}&adventure={{ r.adventure|urlencode }}">Add players…</a>
+          <a class="link" href="{{ base }}/?tab=wishlist&weeks={{ weeks }}&adventure={{ r.adventure|urlencode }}">Add players…</a>
         </div>
         <div class="rn-people">
           {% for p in r.top %}<span class="person-pill"><b>#{{ p.rank }}</b> {{ p.name }}{% if p.wait_days is not none %} <small>{{ p.wait_days }}d</small>{% endif %}</span>{% endfor %}
@@ -155,7 +160,7 @@
       <span class="sub">wishlisted adventures these players have since played</span>
     </div>
     {% if played %}
-    <form method="post" action="/remove-played" id="played-form">
+    <form method="post" action="{{ base }}/remove-played" id="played-form">
       {{ nav_fields() }}
       <table>
         <thead>
@@ -209,7 +214,7 @@
 <main>
   <section class="panel" id="add-panel">
     <h2>Add a request</h2>
-    <form method="post" action="/add" id="add-form" autocomplete="off">
+    <form method="post" action="{{ base }}/add" id="add-form" autocomplete="off">
       {{ nav_fields() }}
       <label class="field">
         <span>Adventure</span>
@@ -235,8 +240,10 @@
           {% endfor %}
           <p class="empty" id="picker-empty" hidden>No players match. Try “Everyone”.</p>
         </div>
-        {% if members_error %}
-        <p class="warn">{{ members_error }} Showing only players already on the wishlist.</p>
+        {% if not can_load_members %}
+        <p class="hint">Players on the wishlist or in a logged session. Anyone else can sign in and add their own.</p>
+        {% elif members_error %}
+        <p class="warn">{{ members_error }} Showing only players on the wishlist or in a logged session.</p>
         {% endif %}
       </div>
       <div class="actions">
@@ -244,10 +251,12 @@
         <button type="button" id="clear-picks">Clear</button>
       </div>
     </form>
-    <form method="post" action="/members/refresh" class="inline">
+    {% if can_load_members %}
+    <form method="post" action="{{ base }}/members/refresh" class="inline">
       {{ nav_fields() }}
       <button type="submit" class="link">Reload Discord members</button>
     </form>
+    {% endif %}
 
     {% if recent %}
     <h3>Recent sessions</h3>
@@ -262,8 +271,8 @@
   <section class="list">
     <div class="toolbar">
       <nav class="tabs">
-        <a href="/?tab=wishlist&view=adventure&weeks={{ weeks }}" {% if view == 'adventure' %}aria-current="page"{% endif %}>By adventure</a>
-        <a href="/?tab=wishlist&view=player&weeks={{ weeks }}" {% if view == 'player' %}aria-current="page"{% endif %}>By player</a>
+        <a href="{{ base }}/?tab=wishlist&view=adventure&weeks={{ weeks }}" {% if view == 'adventure' %}aria-current="page"{% endif %}>By adventure</a>
+        <a href="{{ base }}/?tab=wishlist&view=player&weeks={{ weeks }}" {% if view == 'player' %}aria-current="page"{% endif %}>By player</a>
       </nav>
       <input type="search" id="list-filter" placeholder="Filter adventures or players">
       {% if view == 'adventure' %}
@@ -292,7 +301,7 @@
           {% for pick in p.picks %}
           {% set adv = pick.adventure %}
           <li class="{{ 'ranked' if pick.rank else '' }}">
-            <form method="post" action="/rank" class="inline">
+            <form method="post" action="{{ base }}/rank" class="inline">
               {{ nav_fields() }}
               <input type="hidden" name="adventure" value="{{ adv }}">
               <input type="hidden" name="user_id" value="{{ p.discord_user_id }}">
@@ -302,7 +311,7 @@
               </select>
             </form>
             <span>{{ adv }}</span>
-            <form method="post" action="/remove" class="inline">
+            <form method="post" action="{{ base }}/remove" class="inline">
               {{ nav_fields() }}
               <input type="hidden" name="adventure" value="{{ adv }}">
               <input type="hidden" name="user_id" value="{{ p.discord_user_id }}">

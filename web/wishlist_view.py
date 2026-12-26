@@ -207,7 +207,8 @@ def picker_players(
     *,
     now: datetime | None = None,
 ) -> list[dict]:
-    """Players offered in the add form: Discord members when available, else known wishlist players.
+    """Players offered in the add form: Discord members when available, else everyone on the wishlist or in
+    ``logged_players``.
 
     With ``logged_players``, each player also gets ``played_days``: days since their last
     /gotime-logged session, or None if they have none.
@@ -219,6 +220,13 @@ def picker_players(
             {"id": player["discord_user_id"], "name": player["display_name"]}
             for player in build_player_wishlists(entries)
         ]
+        known = {player["id"] for player in players}
+        logged_names = {row["discord_user_id"]: row.get("display_name") for row in logged_players or []}  # newest wins
+        players += [
+            {"id": user_id, "name": name or f"user {user_id}"}
+            for user_id, name in logged_names.items() if user_id not in known
+        ]
+        players.sort(key=lambda player: player["name"].casefold())
     if logged_players is not None:
         now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc).replace(tzinfo=None)
         last_played = last_played_by_player(logged_players)

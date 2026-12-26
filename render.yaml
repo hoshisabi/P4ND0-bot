@@ -1,5 +1,6 @@
 # Render Blueprint for the player wishlist page (web/player.py). See "Hosted player page" in TASKS.md.
-# Do not point startCommand at web.app: that is the admin page, and it has no login.
+# Do not point startCommand at web.app: that is the local admin page, and it has no login. web.player serves the
+# admin page at /admin behind Dan's Discord sign-in.
 services:
   - type: web
     name: p4nd0-wishlist

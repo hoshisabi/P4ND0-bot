@@ -1,4 +1,4 @@
-"""Hosted wishlist page: players sign in with Discord and edit their own list.
+"""Hosted wishlist page: players sign in with Discord and edit their own list. Dan also gets the admin page, /admin.
 
 The Discord id always comes from the signed session cookie, never from a form or the URL.
 Run locally with ``uv run --group web python -m web.player``.
@@ -6,6 +6,8 @@ Run locally with ``uv run --group web python -m web.player``.
 
 import argparse
 import asyncio
+import functools
+import inspect
 import os
 import secrets
 import time
@@ -18,6 +20,7 @@ import requests
 import uvicorn
 from dotenv import load_dotenv
 from starlette.applications import Starlette
+from starlette.concurrency import run_in_threadpool
 from starlette.middleware import Middleware
 from starlette.middleware.sessions import SessionMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -38,6 +41,7 @@ from utils.log import log
 from utils.wishlist_format import build_browse_catalog, build_wishlist_catalog
 from utils.wishlist_rank import TOP_PICKS
 from web import discord_login
+from web.app import ADMIN_DISCORD_ID, ADMIN_ROUTES
 from web.common import HERE, SameOriginPostMiddleware, load_catalog, recent_choices, templates
 from web.wishlist_view import build_adventure_rows
 
@@ -45,6 +49,8 @@ LOCAL_URL = "http://127.0.0.1:8765"
 CALLBACK_PATH = "/auth/callback"
 # Server membership is only checked at sign-in, so this is also how long someone who left keeps access.
 SESSION_SECONDS = 7 * 24 * 60 * 60
+ADMIN_SESSION_SECONDS = 12 * 60 * 60  # /admin asks for a new sign-in after this
+ADMIN_HOME = "/admin/"
 NAME_MAX_LEN = 255  # adventure_wishlist.adventure and display_name
 SECURITY_HEADERS = {
     "Content-Security-Policy": (
@@ -134,6 +140,7 @@ def login(request: Request):
     settings: Settings = request.app.state.settings
     state = secrets.token_urlsafe(32)
     request.session["oauth_state"] = state
+    request.session["to_admin"] = request.query_params.get("next") == "admin"
     return RedirectResponse(
         discord_login.authorize_url(settings.client_id, settings.redirect_uri, state), status_code=303
     )
@@ -142,6 +149,7 @@ def login(request: Request):
 def callback(request: Request):
     settings: Settings = request.app.state.settings
     expected = request.session.pop("oauth_state", None)
+    to_admin = request.session.pop("to_admin", False)
     state = request.query_params.get("state", "")
     if not expected or not secrets.compare_digest(state.encode(), expected.encode()):
         return _home(request, "That sign-in link expired. Please sign in again.", "err")
@@ -168,7 +176,7 @@ def callback(request: Request):
         "signed_in_at": int(time.time()),
         "csrf": secrets.token_urlsafe(32),
     })
-    return _home(request)
+    return RedirectResponse(ADMIN_HOME, status_code=303) if to_admin else _home(request)
 
 
 async def logout(request: Request):
@@ -176,6 +184,26 @@ async def logout(request: Request):
     if player:
         request.session.clear()
     return _home(request)
+
+
+# --- admin ---
+
+def admin_only(endpoint):
+    """Run an admin page handler only for Dan, signed in recently, and for POSTs only with the session's form token."""
+    @functools.wraps(endpoint)
+    async def guarded(request: Request):
+        player = _player(request)
+        if player and player.id != ADMIN_DISCORD_ID:
+            return PlainTextResponse("This page is only for the wishlist admin.", status_code=403)
+        if not player or time.time() - request.session["signed_in_at"] > ADMIN_SESSION_SECONDS:
+            return RedirectResponse("/login?next=admin", status_code=303)
+        if request.method not in ("GET", "HEAD") and not (await _posted(request))[0]:
+            return PlainTextResponse("Nothing was changed. Go back, reload the page and try again.", status_code=403)
+        if inspect.iscoroutinefunction(endpoint):
+            return await endpoint(request)
+        return await run_in_threadpool(endpoint, request)
+
+    return guarded
 
 
 # --- wishlist ---
@@ -195,7 +223,10 @@ def index(request: Request):
         top, others = build_my_list(
             db.get_adventure_wishlist_for_user(player.id), db.get_recent_warhorn_sessions(limit=8), get_catalog()
         )
-        context.update(top=top, others=others, csrf=request.session["csrf"], ranks=range(1, TOP_PICKS + 1))
+        context.update(
+            top=top, others=others, csrf=request.session["csrf"], ranks=range(1, TOP_PICKS + 1),
+            is_admin=player.id == ADMIN_DISCORD_ID,
+        )
     return templates.TemplateResponse(request, "player.html", context)
 
 
@@ -321,6 +352,8 @@ def create_app(settings: Settings | None = None) -> Starlette:
             Route("/add", add, methods=["POST"]),
             Route("/remove", remove, methods=["POST"]),
             Route("/rank", rank, methods=["POST"]),
+            Route("/admin", lambda request: RedirectResponse(ADMIN_HOME, status_code=303)),
+            Mount("/admin", routes=[Route(r.path, admin_only(r.endpoint), methods=r.methods) for r in ADMIN_ROUTES]),
             Mount("/static", StaticFiles(directory=HERE / "static"), name="static"),
         ],
         middleware=[

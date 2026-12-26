@@ -45,6 +45,7 @@
   {% if player %}
   <form method="post" action="/logout" class="signed-in">
     <input type="hidden" name="csrf" value="{{ csrf }}">
+    {% if is_admin %}<a class="link" href="/admin/">Admin</a>{% endif %}
     <span>{{ player.name }}</span>
     <button type="submit">Sign out</button>
   </form>
