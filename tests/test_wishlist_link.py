@@ -84,3 +84,12 @@ def test_long_list_with_link_fits_in_an_embed(run, monkeypatch):
     for command in ("wishlist_browse", "wishlist_list"):
         body = run(command)
         assert len(body) <= 4096 and body.endswith(WEB_LINK_NOTE)
+
+
+@pytest.mark.parametrize("is_admin", [False, True])
+def test_help_links_the_page_and_fits_discord_limits(is_admin):
+    from cogs.utility import Utility
+
+    fields = {field.name: field.value for field in Utility._build_help_embed(is_admin=is_admin).fields}
+    assert f"]({WISHLIST_WEB_URL})" in fields["Wishlist"]
+    assert all(len(value) <= 1024 for value in fields.values())

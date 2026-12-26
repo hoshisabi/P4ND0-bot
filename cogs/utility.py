@@ -6,6 +6,7 @@ from discord.ext import commands
 from discord import app_commands
 
 from utils.log import log
+from utils.wishlist_format import WISHLIST_WEB_URL
 
 class Utility(commands.Cog):
     def __init__(self, bot):
@@ -48,7 +49,7 @@ class Utility(commands.Cog):
                 "`/wishlist add adventure` or `number` — Join or request an adventure\n"
                 "`/wishlist remove adventure` or `number` — Remove one of your requests\n"
                 "`/wishlist top adventure` — Choose your Top 3 (the requests that count most)\n"
-                "`/wishlist list` — View your wishlist"
+                f"`/wishlist list` — View your wishlist, or [edit it on the web]({WISHLIST_WEB_URL})"
             ),
             inline=False,
         )
