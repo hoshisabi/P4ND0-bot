@@ -2,6 +2,9 @@ from utils.adventure_catalog import normalize
 from utils.warhorn_api import parse_warhorn_dt
 
 RECENT_WARHORN_COUNT = 8
+# Where players edit their own list (web/player.py). Change it here if the page moves to a custom domain.
+WISHLIST_WEB_URL = "https://p4nd0-wishlist.onrender.com/"
+WEB_LINK_NOTE = f"You can also click [here]({WISHLIST_WEB_URL}) to edit your wishlist on the web."
 
 
 def build_wishlist_catalog(entries: list[dict]) -> list[dict]:

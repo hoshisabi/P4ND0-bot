@@ -191,9 +191,10 @@ Players sign in with Discord and add, remove and rank their own wishlist entries
 - [x] Point `render.yaml` at the player page and remove the hosting check.
 - [x] Deployed 2026-12-26 at https://p4nd0-wishlist.onrender.com. Real Discord sign-in works locally and on Render.
       A `401` from `oauth2/token` in Render's log means `DISCORD_CLIENT_SECRET` there doesn't match Discord's.
-- [ ] Confirm add, remove and rank save from the hosted page (`/wishlist list` in Discord shows the change).
+- [x] Adds and removes on the hosted page show up in Discord (Dan checked 2026-12-26).
+- [x] `/wishlist` replies about your own list link to the page. Needs a bot deploy to appear in Discord.
 - [ ] Add the custom domain in Render, the CNAME record in DNS, the new redirect URL in Discord, and
-      `PLAYER_WEB_URL` in Render's Environment.
+      `PLAYER_WEB_URL` in Render's Environment. Then change `WISHLIST_WEB_URL` in `utils/wishlist_format.py`.
 
 **Open:**
 - Is ranking the Top 3 enough, or should players order the whole list? The second needs a schema change and a decision

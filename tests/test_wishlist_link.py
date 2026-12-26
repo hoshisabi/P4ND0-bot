@@ -1,0 +1,86 @@
+"""The web page link in /wishlist replies: on replies about your own list, not on ones about another player's."""
+
+import asyncio
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+import pytest
+
+from cogs import sessions
+from utils.wishlist_format import WEB_LINK_NOTE, WISHLIST_WEB_URL
+
+ENTRY = {"adventure": "Spider Hunt", "display_name": "Alice", "discord_user_id": 1, "top_rank": 1}
+COG = next(v for v in vars(sessions).values() if isinstance(v, type) and hasattr(v, "wishlist_add"))
+
+
+def _user(user_id, name):
+    return SimpleNamespace(
+        id=user_id, display_name=name, bot=False, guild_permissions=SimpleNamespace(administrator=True)
+    )
+
+
+ME, OTHER = _user(1, "Alice"), _user(2, "Bob")
+
+
+@pytest.fixture
+def run(monkeypatch):
+    monkeypatch.setattr(sessions, "get_catalog", lambda: [])
+    fakes = {
+        "get_adventure_wishlist": lambda: [ENTRY],
+        "get_adventure_wishlist_for_user": lambda user_id: [ENTRY],
+        "get_recent_warhorn_sessions": lambda limit: [],
+        "add_adventure_wishlist": lambda *args: True,
+        "remove_adventure_wishlist": lambda *args: True,
+        "set_adventure_wishlist_rank": lambda *args: ["Spider Hunt"],
+    }
+    for name, fake in fakes.items():
+        monkeypatch.setattr(sessions.db, name, fake)
+
+    def run(command, **kwargs):
+        interaction = SimpleNamespace(user=ME, guild=object(), response=SimpleNamespace(send_message=AsyncMock()))
+        asyncio.run(getattr(COG, command).callback(None, interaction, **kwargs))
+        call = interaction.response.send_message.await_args
+        assert call.kwargs["ephemeral"]
+        embed = call.kwargs.get("embed")
+        if embed is None:
+            assert call.kwargs["suppress_embeds"]  # no link preview under the reply
+        return embed.description if embed else call.args[0]
+
+    return run
+
+
+COMMANDS = [
+    ("wishlist_add", {"adventure": "New Thing"}),
+    ("wishlist_remove", {"adventure": "Spider Hunt"}),
+    ("wishlist_top", {"adventure": "Spider Hunt"}),
+    ("wishlist_list", {}),
+]
+
+
+@pytest.mark.parametrize("command, kwargs", [*COMMANDS, ("wishlist_browse", {})])
+def test_link_on_your_own_list(run, command, kwargs):
+    assert run(command, **kwargs).endswith(WEB_LINK_NOTE)
+
+
+@pytest.mark.parametrize("command, kwargs", COMMANDS)
+def test_no_link_when_managing_another_player(run, command, kwargs):
+    assert WISHLIST_WEB_URL not in run(command, **kwargs, player=OTHER)
+
+
+def test_no_link_on_the_all_players_list(run):
+    assert WISHLIST_WEB_URL not in run("wishlist_list", all=True)
+
+
+def test_link_when_the_wishlist_is_empty(run, monkeypatch):
+    monkeypatch.setattr(sessions.db, "get_adventure_wishlist", lambda: [])
+    assert run("wishlist_browse").endswith(WEB_LINK_NOTE)
+    assert run("wishlist_add").endswith(WEB_LINK_NOTE)
+
+
+def test_long_list_with_link_fits_in_an_embed(run, monkeypatch):
+    rows = [{**ENTRY, "adventure": f"Adventure {n} " + "x" * 80, "top_rank": None} for n in range(100)]
+    monkeypatch.setattr(sessions.db, "get_adventure_wishlist", lambda: rows)
+    monkeypatch.setattr(sessions.db, "get_adventure_wishlist_for_user", lambda user_id: rows)
+    for command in ("wishlist_browse", "wishlist_list"):
+        body = run(command)
+        assert len(body) <= 4096 and body.endswith(WEB_LINK_NOTE)
