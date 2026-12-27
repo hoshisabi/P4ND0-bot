@@ -1,67 +1,67 @@
 # P4ND0 Bot - Tasks & Roadmap
 
-## Immediate / High Priority
+Open work first, then features with recorded decisions, then what's finished. Checked against the code and the live
+database 2026-12-26.
 
-### 1. Pin the Message
-- [ ] Pin the Warhorn schedule message in its channel, ensuring it remains at the bottom of the history if possible (auto-repost logic).
+## Waiting on Dan
+- [ ] Turn on Discord events: give the bot role **Manage Events**, set `EVENTS_GUILD_ID` on Sparked, deploy, check the
+      first sync. See "Discord events from Warhorn".
+- [ ] **Verify DM watch updates:** Run `/watch` in a DM with the bot, send a message in that DM to push the schedule off
+      the bottom, wait up to 10 minutes, and confirm the bot reposts the schedule. Report back pass/fail.
+- [ ] Choose the wishlist domain. See "Hosted player page (Render)".
 
-### 2. Database Migration (MySQL)
-- [ ] **Migrate JSON Persistence to MySQL:** Move `watched_schedules.json`, `last_warhorn_sessions.json`, and `characters.json` to the Sparkedhost MySQL DB (`db-ash-04`).
-    - Note: Verified `DATABASE_` credentials in `.env`.
-    - Note: Use `collation='utf8mb4_unicode_ci'`.
-- [ ] **Guild Configuration Table:** Create a table to store server-specific settings (e.g., `#session-logs` and `#dan-text` channel IDs) instead of hardcoding them.
+## Open work
 
-### 3. Session Tracking & DM Logging
-- [ ] **Implement SessionTracker:** Compare current heartbeat with the last one to detect games "starting" (start time between heartbeats).
-- [ ] **Game Starting Announcement:** Post a "starting" message in the channel using the Warhorn scenario image.
-    - Include the play location link (`format_play_location` in `utils/warhorn_api.py`), as `/schedule`, `/watch` and `/gotime` already do. The links come from Warhorn's `virtualTableTops.connectionUrl`; posting them publicly is intended (Warhorn marks the location non-public, the links get rotated).
-- [ ] **Automated Reward Generation:**
-    - [ ] Create `/logsession` slash command with parameters: `adventure_name`, `gold_reward`, `streaming_hours`, `items_received`.
-    - [ ] **Player Scraping:** Automatically pull list of players from the current channel (Discord member list).
-    - [ ] **Formatting:** Generate a markdown reward message including tags for all detected players.
-    - [ ] **Automation:** Post to `#session_logs`, get ID, and post a link in the general/text channel.
-    - Note: Complex magic item descriptions can remain manual (DM can use Avrae `!item`).
+### Announcements (`cogs/announcements.py`)
+- [ ] **Two sessions on one day:** only the first session of the day that Warhorn returns gets the noon post and
+      reminders. Each session should get its own.
+- [ ] Optional: a 30-minute reminder (noon, 1 hour, 10 minutes and start time exist).
+- [ ] Optional: use the Warhorn scenario image in the "starting now" post. Depends on "Scenario images" below.
 
-## Functional Enhancements
+### Schedule (`cogs/warhorn.py`)
+- [ ] **`/schedule` "Full Details" option:** it returns the same embed as the summary, because
+      `get_warhorn_embed_and_data` doesn't use its `full` argument. Both views already show the waitlist when a session
+      is full. Decide what full should add, or remove the option.
+- [ ] **`/notify` says what changed:** the DM lists the next 6 sessions, not the difference (added, cancelled, seat
+      opened). Aim for a short summary, one DM per check even if several sessions changed. No subscribers 2026-12-26.
+- [ ] Optional: `/notify status`. `/notify` is a toggle, so today the only way to see your state is to change it.
+- [ ] **Scenario images:** look for GraphQL fields or a separate query, then add images to the embeds.
+- [ ] Open: is pinning the schedule message still wanted? `/watch` keeps it at the bottom by reposting; nothing pins it.
+- [ ] (LOW PRIORITY) **Multi-slug support:** let `/watch` take a slug or URL for other Warhorn events.
 
-### DM Schedule Notifications (`/notify` / `/unnotify`)
-User-centric opt-in to receive personal DM updates when the schedule changes. Distinct from `/watch` (which posts a live embed to a channel); this is about pushing a notification *to the user* when something is new or different.
+### Configuration
+- [ ] **Move hardcoded IDs and slugs to one place** (`config.py` or a per-server table): `#dan-text` and
+      `#dan-session-logs` channel ids, and the `pandodnd` slug, are repeated across cogs. A per-server table would also
+      cover choosing the announcement channel with a command.
 
-- [ ] **`/notify` command:** User opts in. Bot stores their Discord user ID in a new `notify_subscribers.json` (or DB table). Responds ephemerally confirming subscription.
-- [ ] **`/unnotify` command:** User opts out. Removes their ID from the subscriber list.
-- [ ] **Change detection:** In the existing `update_warhorn_schedule` loop, when session data changes, identify *what specifically changed* (new session added, session cancelled, seat opened, etc.) and compose a short summary message.
-- [ ] **DM delivery:** For each subscriber, open a DM (`user.create_dm()`) and send the summary. Handle `discord.Forbidden` gracefully (user has DMs disabled — remove or flag them).
-- [ ] **Status command:** `/notify status` shows the user whether they're currently subscribed.
+### Characters
+- [ ] **Import requests:** an "Import Needed" option on `/character add`, and a way for GMs to mark a character imported.
+      (Posting a D&D Beyond link already saves the character and selects it; it doesn't flag it for import.)
+- [ ] **DM permissions:** give the Discord user matching the Warhorn GM (`gmSignups`) DM permissions for the session.
+      Needs a Discord-to-Warhorn user link, which doesn't exist yet.
 
-**Design notes:**
-- Store subscriber list as user IDs only (not channel IDs) — reconstruct DM channel at send time via `user.create_dm()`. This avoids the restart/cache issue that affected `/watch` in DMs.
-- Notification message should be a brief prose summary ("📅 Schedule updated: *Frozen Sick* was added for \<t:...:F\>"), not a full embed re-post.
-- Consider rate-limiting: if multiple sessions change in one heartbeat, batch into a single DM rather than multiple.
+### Encore
+Let players ask for an adventure they missed (or know they'll miss) the next time it runs. *Wishlist* = "I want to play
+this someday"; *encore* = "I want to play this the next time it's scheduled."
 
----
+- [ ] **Slash command:** ask whether they mean (a) "I'm going to miss an upcoming session" or (b) "I already missed one".
+- [ ] **Encore queue:** surface the requesters when the adventure is next scheduled.
+- [x] Past sessions to choose from: `warhorn_sessions` keeps every session the bot has seen, and nothing prunes it.
 
-### Game Countdown Announcements
-Automatically post reminders to a designated server channel as a session's start time approaches.
+**Design questions:**
+- Shared data model with wishlist (flag on same record) or a separate list?
+- Should encore requests get higher scheduling priority than wishlist entries?
+- Does the system need to distinguish preemptive vs. retrospective, or is "next occurrence" sufficient?
 
-- [ ] **Announcement channel config:** Admin command (e.g. `/setannouncechannel`) to designate which channel receives countdown messages. Store in guild config (ties into DB migration task).
-- [ ] **Countdown schedule:** For each upcoming session, fire messages at the following thresholds before `startsAt`:
-    - Day-of (first heartbeat after midnight local/server time)
-    - 1 hour before
-    - 30 minutes before
-    - 10 minutes before
-    - At start time ("Game starting now!")
-- [ ] **Sent-announcements tracking:** Persist a record of which (session_uuid, threshold) pairs have already been announced, so restarts don't re-fire old announcements. Store in `announced_sessions.json` or DB.
-- [ ] **Multi-session handling:** If two sessions start the same day, send separate announcements for each.
-- [ ] **Cancellation handling:** If a session disappears from Warhorn between heartbeats, suppress any remaining announcements for it.
+### Wishlist
+- [ ] **Ownership flag:** record which adventures Dan owns. Only "prepped" is recorded now (`prepped_adventures.json`).
+      Open: a flag in the catalog, or a separate file?
+- Web page items are under "Wishlist web app", "Hosted player page (Render)" and "Wishlist Top 3" below.
 
-**Design notes:**
-- The existing 10-minute loop is sufficient resolution for the 30/10-minute thresholds. Check: `now <= startsAt <= now + 10min` with the already-sent guard.
-- Day-of announcement can use a coarser check (date match) rather than a time window.
-- Threshold logic should be driven by a list of `(timedelta, label)` pairs so it's easy to add or remove thresholds later.
+### General
+- [ ] Friendlier messages for API failures: some replies include the raw error text (for example `/schedule`).
 
----
-
-
+## Features with recorded decisions
 
 ### Discord events from Warhorn
 Mirror upcoming Warhorn sessions as Discord scheduled events so the schedule shows at the top of the server, with
@@ -91,39 +91,6 @@ Discord's own "Interested" reminders. Code: `cogs/discord_events.py`, `utils/dis
       in-memory DB (`tests/test_discord_events_cog.py`); not yet run against Discord or the live database.
 - [ ] Dan: give the bot role **Manage Events**, set `EVENTS_GUILD_ID`, deploy, and check the first sync's events.
 - [ ] Open: post somewhere for people whose DMs are closed, if that turns out to matter.
-
----
-
-### Character Import Feature
-- [ ] **Character Import Requests:**
-    - [ ] Add an "Import Needed" option to `/character add`.
-    - [ ] (Optional) Monitor channel messages for D&D Beyond links to trigger "Import Needed" status.
-- [ ] **DM Permission Integration:** Automatically grant "DM permissions" for a session to the Discord user matching the Warhorn GM's name (`gmSignups`).
-- [ ] **Import Tracking:** Allow GMs to mark requested characters as "Imported."
-
-### Warhorn & API Improvements
-- [ ] **Scenario Image Re-evaluation:**
-    - [ ] Investigate alternative GraphQL fields or separate queries for scenario images.
-    - [ ] Reintegrate images into Discord embeds.
-- [ ] **Waitlist Logic Refinement:** Ensure waitlist data is fully integrated into the schedule display (currently partially implemented).
-- [ ] (LOW PRIORITY) **Multi-Slug Support:** Allow `$watch` (or `/watch`) to take a slug or URL to support multiple Warhorn events.
-
-## Adventure Wishlist & Encore
-
-### Wishlist Feature
-Allow players to request adventures they'd like to play in a future session.
-
-- [ ] **Catalog Lookup:** Locate and integrate the `al_adventure_catalog` sibling project (`../al_adventure_catalog` or similar — confirm exact path/structure).
-- [ ] **Adventure Linking:** Link each wishlist entry to the corresponding `.json` in the catalog.
-- [ ] **2-Hour Filter:** For now, only surface/permit 2-hour adventures.
-- [ ] **Ownership Flag:** Add a config option to indicate whether the user owns a given adventure.
-
-**Design questions:**
-- Exact path and structure of `al_adventure_catalog` — needs exploration before implementation.
-- How to reliably determine ownership (manual flag in catalog JSON? separate config file?).
-- UI: slash command with autocomplete from catalog, or interactive prompt?
-
----
 
 ### Wishlist web app (proof of concept)
 Local admin page for the wishlist, because managing it through slash commands is slow: browse is a numbered embed,
@@ -155,7 +122,7 @@ adding means typing names, and trimming or fixing other players' entries takes o
 **Next:**
 - [ ] Use it for a few weeks, note what's still clunky.
 - [x] Pick a host: Render (2026-12-26). See "Hosted player page (Render)" below.
-- [ ] Player view: players sign in with Discord and edit their own list. Tracked in "Hosted player page (Render)".
+- [x] Player view: players sign in with Discord and edit their own list. See "Hosted player page (Render)".
 - [x] "Played it" section: wishlist entries whose player /gotime logged in a session of that adventure. Pre-checked
       only when the session came after the request; nothing is removed until "Remove checked". Only covers sessions
       where /gotime ran and players who were in voice then.
@@ -168,8 +135,8 @@ Players sign in with Discord and add, remove and rank their own wishlist entries
   free plan (sleeps after 15 idle minutes, about a minute to wake); the smallest always-on instance is $7/month.
 - Hosting check first (`web/hosting_check.py`, `render.yaml`): a public page with no login that says only whether
   Render can reach the database and whether the connection is encrypted.
-- The admin page (`web.app`) stays local (changed the same day, see "Hosted admin page" below). The player page is a separate app, and takes the Discord id from the
-  signed-in session, never from the form or URL.
+- The admin page (`web.app`) stays local (changed the same day, see "Hosted admin page" below). The player page is a
+  separate app, and takes the Discord id from the signed-in session, never from the form or URL.
 - Custom domain is a subdomain with a CNAME record to Render; existing GitHub Pages records don't change.
 
 **Tasks:**
@@ -192,7 +159,8 @@ Players sign in with Discord and add, remove and rank their own wishlist entries
 - [x] Deployed 2026-12-26 at https://p4nd0-wishlist.onrender.com. Real Discord sign-in works locally and on Render.
       A `401` from `oauth2/token` in Render's log means `DISCORD_CLIENT_SECRET` there doesn't match Discord's.
 - [x] Adds and removes on the hosted page show up in Discord (Dan checked 2026-12-26).
-- [x] `/wishlist` replies about your own list link to the page. Needs a bot deploy to appear in Discord.
+- [x] `/wishlist` replies about your own list link to the page. Bot deployed 2026-12-26. The `/help` link came
+      after that deploy, so it needs the next one.
 - [x] Hosted admin page at `/admin/` on the same site. Only Dan's Discord account, fixed in code; no list or setting.
       Asks for a new sign-in after 12 hours. The bot token stays off Render, so the player picker offers people on the
       wishlist or in a logged session, not every server member. The local page still works and has the full list.
@@ -219,7 +187,7 @@ sign-up for everything. Some requests are also months old.
 - The web page runs the migration on startup (`db.migrate_wishlist_top_rank`), as well as the bot's `init_schema`.
 - Schema (owned here): `adventure_wishlist.top_rank` (NULL or 1-3, unique per player) and `top_since` (when the entry
   entered the Top 3; moving between #1-#3 keeps it). "Longest waiting" uses `top_since`, not `created_at`.
-- "Run next" lives on the local maintenance page, not in Discord. The Discord views stay as the player-facing list.
+- "Run next" lives on the admin page (Plan tab), not in Discord. The Discord views stay as the player-facing list.
 - Only active players count: at least one `/gotime`-logged session in the last N weeks (6 by default, adjustable on
   the page). This stands in for age-out for now; inactive players' picks drop out without being deleted.
 - Ordering, simple rules first ("more players wins"): active players with it in their Top 3, then number of #1s,
@@ -243,36 +211,23 @@ sign-up for everything. Some requests are also months old.
       catalog adventures after the player's own requests. "Take out of my Top 3" on an unlisted adventure adds nothing.
 - [ ] Open: age-out for active players' stale picks (e.g. a `confirmed_at` prompt), if the activity filter isn't enough.
 
----
-
-### Encore Feature
-Allow players to request an adventure they missed (or know they'll miss) to be queued for the next time it runs.
-
-Distinct from wishlist: *wishlist* = "I want to play this someday"; *encore* = "I want to play this specific adventure the next time it's scheduled."
-
-- [ ] **Slash command interaction:** Ask the user whether they mean (a) "I'm going to miss an upcoming session" or (b) "I already missed a session" — resolve the timing ambiguity via prompt.
-- [ ] **Session history:** Store the last 2 past adventures (in addition to future ones) so players can reference a recent missed session (~2-week lookback window).
-- [ ] **Encore queue:** Surface encore requesters when the adventure is next scheduled.
-- [ ] **Audit session pruning:** Identify anywhere old sessions are currently dropped and adjust for the 2-session history requirement.
-
-**Design questions:**
-- Shared data model with wishlist (flag on same record) or a separate list?
-- Should encore requests get higher scheduling priority than wishlist entries?
-- Does the system need to distinguish preemptive vs. retrospective, or is "next occurrence" sufficient?
-
----
-
-## Future / Refactoring Tasks
-
-- [x] **Refactor `bot.py` into Modules (Cogs):**
-    - [x] Split into `cogs/warhorn.py`, `cogs/characters.py`, `cogs/logging.py`, `utils/db_manager.py`, etc.
-- [x] **Better DM (Private Message) Handling:** Fixed `AttributeError` on `channel.name` for DMChannel in `/watch`. Confirmed working.
-- [ ] **Centralize Configuration:** Move all hardcoded strings and IDs to a dedicated `config.py` or the Database.
-- [ ] **Automated Testing:** Expand `pytest` coverage for core logic and API interactions (Started: `tests/test_persistence.py`).
-- [ ] **UI/UX Polishing:**
-    - [x] Improve startup logging (show channel names/timestamps instead of just IDs).
-    - [ ] Provide more user-friendly error messages for API failures.
-
-## Action Required (Dan)
-- [x] **Recreate Python Environment with UV:** Delete `.venv` and run `uv sync` to fix broken executable paths.
-- [ ] **Verify DM Watch Updates:** Run `/watch` in a DM with the bot, send a message in that DM to push the schedule off the bottom, wait up to 10 minutes, and confirm the bot reposts the schedule. Report back pass/fail.
+## Finished
+- [x] **JSON files moved to MySQL:** characters, feeds, RSS history, watched schedules and last sessions. `utils/db.py`
+      imports any leftover JSON file at startup and renames it `.migrated`.
+- [x] **Schedule stays at the bottom:** `/watch` reposts it when newer messages push it up (every 10 minutes).
+- [x] **Session announcements** in `#dan-text`: noon on the day, 1 hour, 10 minutes, and starting now, with the play
+      location. `announcement_log` stops repeats after a restart. Warhorn is read again each time, so a session removed
+      from it gets no more reminders. Posting play links publicly is intended: Warhorn marks the location non-public,
+      and the links get rotated.
+- [x] **Rewards:** `/rewards` posts to `#dan-session-logs`, mentions the players `/gotime` logged, and links it in
+      `#dan-text`. Replaces the planned `/logsession`. Magic item descriptions stay manual (Avrae `!item`).
+- [x] **`/notify`:** toggles DMs when the Warhorn schedule changes. Stores user ids and reopens the DM each time.
+- [x] **Waitlist names** in the schedule and the daily announcement.
+- [x] **Adventure catalog:** loaded daily from hoshisabi.com; wishlist names are matched to it when shown or added, so
+      entries store the name, not a catalog id. Suggestions favor adventures that fit 2 hours; other names are allowed.
+- [x] **`bot.py` split into cogs.**
+- [x] **`/watch` in DMs:** fixed the `AttributeError` on `channel.name`.
+- [x] **Startup logging** shows channel names and timestamps.
+- [x] **Automated tests:** `pytest` covers the wishlist, web pages, events, announcements, rewards, `/gotime`, RSS and
+      saved data. Add tests with each change.
+- [x] **Python environment** recreated with `uv`.
