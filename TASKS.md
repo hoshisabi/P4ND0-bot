@@ -4,8 +4,7 @@ Open work first, then features with recorded decisions, then what's finished. Ch
 database 2026-12-26.
 
 ## Waiting on Dan
-- [ ] Turn on Discord events: give the bot role **Manage Events**, set `EVENTS_GUILD_ID` on Sparked, deploy, check the
-      first sync. See "Discord events from Warhorn".
+- [ ] Click Interested on a Warhorn event in Discord and confirm the DM with the signup link arrives.
 - [ ] **Verify DM watch updates:** Run `/watch` in a DM with the bot, send a message in that DM to push the schedule off
       the bottom, wait up to 10 minutes, and confirm the bot reposts the schedule. Report back pass/fail.
 - [ ] Choose the wishlist domain. See "Hosted player page (Render)".
@@ -88,8 +87,10 @@ Discord's own "Interested" reminders. Code: `cogs/discord_events.py`, `utils/dis
 
 **Tasks:**
 - [x] Sync loop, lifecycle (start/end/delete), Interested DMs. Tested with pytest against a fake guild and an
-      in-memory DB (`tests/test_discord_events_cog.py`); not yet run against Discord or the live database.
-- [ ] Dan: give the bot role **Manage Events**, set `EVENTS_GUILD_ID`, deploy, and check the first sync's events.
+      in-memory DB (`tests/test_discord_events_cog.py`).
+- [x] Turned on 2026-12-26: the bot role has Create Events and Manage Events, and `EVENTS_GUILD_ID` is set in Sparked's
+      variables section. The first sync created the one upcoming session; name, start and link match Warhorn.
+- [ ] Not yet seen live: the Interested DM, and the event starting and ending by itself (first due 2026-12-30, 7 PM ET).
 - [ ] Open: post somewhere for people whose DMs are closed, if that turns out to matter.
 
 ### Wishlist web app (proof of concept)
