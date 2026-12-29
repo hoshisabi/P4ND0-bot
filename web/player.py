@@ -231,7 +231,10 @@ def _link_refused(request: Request) -> RedirectResponse:
     if _player(request):
         return _home(request)  # clicking an old link again while signed in
     return _home(
-        request, "That sign-in link has expired or was already used. Run /wishlist list in Discord for a new one.", "err"
+        request,
+        "That sign-in link didn't work. It may have expired or been used already. "
+        "Run /wishlist list in Discord for a new one.",
+        "err",
     )
 
 

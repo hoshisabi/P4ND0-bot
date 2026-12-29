@@ -12,7 +12,7 @@ from web import discord_login, player
 
 SECRET = "s" * 40
 SETTINGS = player.Settings(URL, "client", "client-secret", "42", "session-secret", SECRET)
-REFUSED = "expired or was already used"
+REFUSED = "That sign-in link didn&#39;t work"
 
 
 class LinkDb(FakeDb):

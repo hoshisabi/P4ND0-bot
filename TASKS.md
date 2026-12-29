@@ -177,8 +177,9 @@ Players sign in with Discord and add, remove and rank their own wishlist entries
       - Opening the link shows "Sign in as ...?" first, so a link preview can't use it up.
       - The link names the server it was made in; the page accepts only `WEB_GUILD_ID`.
       - It signs in the same player as the Discord button, so Dan's link also opens `/admin/`.
-- [ ] Turn the links on: set the same `WISHLIST_LINK_SECRET` in Render's Environment and the bot host's `.env`, deploy the
-      page first, then the bot (its startup creates `used_signin_links`). Then check a real link.
+- [x] Links turned on 2026-12-29; Dan signed in with a real one from Discord. The page and the bot read
+      `WISHLIST_LINK_SECRET` only at startup, and it must be one value, generated once and pasted in both places.
+      `Sign-in link refused: bad signature` in Render's log means the two differ.
 - [ ] Add the custom domain in Render, the CNAME record in DNS, the new redirect URL in Discord, and
       `PLAYER_WEB_URL` in Render's Environment. Then change `WISHLIST_WEB_URL` in `utils/wishlist_format.py`.
 
