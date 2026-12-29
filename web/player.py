@@ -8,6 +8,7 @@ import argparse
 import asyncio
 import functools
 import inspect
+import math
 import os
 import secrets
 import time
@@ -146,6 +147,18 @@ def login(request: Request):
     )
 
 
+def _rate_limit_message(retry_after: int | None) -> str:
+    if retry_after is None:
+        wait = "a while"
+    elif retry_after <= 60:
+        wait = "a minute"
+    elif retry_after <= 90 * 60:
+        wait = f"about {math.ceil(retry_after / 60)} minutes"
+    else:
+        wait = f"about {math.ceil(retry_after / 3600)} hours"
+    return f"Discord is limiting sign-ins from this site right now. Please wait {wait} before trying again."
+
+
 def callback(request: Request):
     settings: Settings = request.app.state.settings
     expected = request.session.pop("oauth_state", None)
@@ -166,6 +179,9 @@ def callback(request: Request):
         )
     except discord_login.NotAMember:
         return _home(request, "This page is only for members of the PandoDnD Discord server.", "err")
+    except discord_login.RateLimited as exc:
+        log(f"[player] Discord sign-in rate limited: {exc}")
+        return _home(request, _rate_limit_message(exc.retry_after), "err")
     except requests.RequestException as exc:
         log(f"[player] Discord sign-in failed: {type(exc).__name__}: {exc}")
         return _home(request, "Discord sign-in didn't work. Please try again in a minute.", "err")

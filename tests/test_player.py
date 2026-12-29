@@ -13,6 +13,7 @@ from web import discord_login, player
 URL = "https://wishlist.example"
 SETTINGS = player.Settings(URL, "client", "client-secret", "42", "session-secret")
 ME, OTHER = 1, 2
+REAL_FETCH_PLAYER = discord_login.fetch_player
 
 
 class FakeDb:
@@ -174,6 +175,35 @@ def test_failed_sign_in_leaves_you_signed_out(client, monkeypatch, error, text):
     page = client.get("/auth/callback", params={"code": "abc", "state": state})
     assert text in page.text and "secret detail" not in page.text
     assert "Sign in with Discord" in client.get("/").text
+
+
+def rate_limited(headers, text="error code: 1015"):
+    response = requests.Response()
+    response.status_code = 429
+    response.url = f"{discord_login.API}/oauth2/token"
+    response.headers.update(headers)
+    response._content = text.encode()
+    return response
+
+
+@pytest.mark.parametrize("headers, wait", [
+    ({"Retry-After": "2"}, "a minute"),
+    ({"Retry-After": "600.2"}, "about 11 minutes"),
+    ({"Retry-After": "7200"}, "about 2 hours"),
+    ({"Retry-After": "soon"}, "a while"),
+    ({"Retry-After": "inf"}, "a while"),
+    ({}, "a while"),
+])
+def test_rate_limited_sign_in_says_how_long_and_logs_it(client, monkeypatch, headers, wait):
+    logged = []
+    monkeypatch.setattr(player, "log", logged.append)
+    monkeypatch.setattr(discord_login, "fetch_player", REAL_FETCH_PLAYER)
+    monkeypatch.setattr(requests.Session, "post", lambda self, url, **kw: rate_limited(headers))
+    state = start_login(client)["state"][0]
+    page = client.get("/auth/callback", params={"code": "abc", "state": state})
+    assert f"Please wait {wait} before" in page.text and "1015" not in page.text
+    assert f"Retry-After: {headers.get('Retry-After')}" in logged[0] and "1015" in logged[0]
+    assert "client-secret" not in logged[0]
 
 
 def test_session_expires(client, monkeypatch):
