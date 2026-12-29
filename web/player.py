@@ -1,4 +1,6 @@
-"""Hosted wishlist page: players sign in with Discord and edit their own list. Dan also gets the admin page, /admin.
+"""Hosted wishlist page: players sign in with Discord, or with a link from the bot, and edit their own list.
+
+Dan also gets the admin page, /admin.
 
 The Discord id always comes from the signed session cookie, never from a form or the URL.
 Run locally with ``uv run --group web python -m web.player``.
@@ -40,6 +42,7 @@ from utils.adventure_catalog import (
 )
 from utils.log import log
 from utils.wishlist_format import build_browse_catalog, build_wishlist_catalog
+from utils.wishlist_link import BadLink, LinkClaims, load_link_secret, read_token
 from utils.wishlist_rank import TOP_PICKS
 from web import discord_login
 from web.app import ADMIN_DISCORD_ID, ADMIN_ROUTES
@@ -70,6 +73,7 @@ class Settings:
     client_secret: str
     guild_id: str
     session_secret: str
+    link_secret: str | None = None  # shared with the bot; None turns sign-in links off
 
     @property
     def redirect_uri(self) -> str:
@@ -103,7 +107,7 @@ def load_settings() -> Settings:
     missing = [name for name, value in values.items() if not value]
     if missing:
         raise RuntimeError(f"Missing settings: {', '.join(missing)}")
-    return Settings(base_url, *values.values())
+    return Settings(base_url, *values.values(), link_secret=load_link_secret())
 
 
 # --- session ---
@@ -147,6 +151,23 @@ def login(request: Request):
     )
 
 
+def _start_session(request: Request, player: discord_login.Player) -> None:
+    request.session.clear()
+    request.session.update({
+        "user_id": str(player.id),
+        "name": player.name[:NAME_MAX_LEN],
+        "signed_in_at": int(time.time()),
+        "csrf": secrets.token_urlsafe(32),
+    })
+
+
+def _link_hint(request: Request) -> str:
+    """Points people whose Discord sign-in failed at the bot's links, which don't need Discord to answer us."""
+    if not request.app.state.settings.link_secret:
+        return ""
+    return " You can also run /wishlist list in Discord and use the link in the reply."
+
+
 def _rate_limit_message(retry_after: int | None) -> str:
     if retry_after is None:
         wait = "a while"
@@ -181,18 +202,55 @@ def callback(request: Request):
         return _home(request, "This page is only for members of the PandoDnD Discord server.", "err")
     except discord_login.RateLimited as exc:
         log(f"[player] Discord sign-in rate limited: {exc}")
-        return _home(request, _rate_limit_message(exc.retry_after), "err")
+        return _home(request, _rate_limit_message(exc.retry_after) + _link_hint(request), "err")
     except requests.RequestException as exc:
         log(f"[player] Discord sign-in failed: {type(exc).__name__}: {exc}")
-        return _home(request, "Discord sign-in didn't work. Please try again in a minute.", "err")
-    request.session.clear()
-    request.session.update({
-        "user_id": str(player.id),
-        "name": player.name[:NAME_MAX_LEN],
-        "signed_in_at": int(time.time()),
-        "csrf": secrets.token_urlsafe(32),
-    })
+        return _home(request, "Discord sign-in didn't work. Please try again in a minute." + _link_hint(request), "err")
+    _start_session(request, player)
     return RedirectResponse(ADMIN_HOME, status_code=303) if to_admin else _home(request)
+
+
+def _read_link(request: Request, token: str) -> LinkClaims | None:
+    settings: Settings = request.app.state.settings
+    if not settings.link_secret:
+        log("[player] Sign-in link refused: WISHLIST_LINK_SECRET is not set here.")
+        return None
+    try:
+        claims = read_token(settings.link_secret, token)
+    except BadLink as exc:
+        # "bad signature" on a fresh link means the bot and this page have different secrets.
+        log(f"[player] Sign-in link refused: {exc}")
+        return None
+    if str(claims.guild_id) != settings.guild_id:
+        log("[player] Sign-in link refused: made in another server")
+        return None
+    return claims
+
+
+def _link_refused(request: Request) -> RedirectResponse:
+    if _player(request):
+        return _home(request)  # clicking an old link again while signed in
+    return _home(
+        request, "That sign-in link has expired or was already used. Run /wishlist list in Discord for a new one.", "err"
+    )
+
+
+def link_page(request: Request):
+    """Ask before signing in: a link preview or scanner that opens the page must not use the link up."""
+    token = request.query_params.get("t", "")
+    claims = _read_link(request, token)
+    if not claims:
+        return _link_refused(request)
+    return templates.TemplateResponse(request, "player.html", {"signin": {"name": claims.name, "token": token}})
+
+
+async def link_signin(request: Request):
+    form = await request.form()
+    claims = _read_link(request, str(form.get("t") or ""))
+    if not claims or not await asyncio.to_thread(db.claim_signin_link, claims.nonce):
+        return _link_refused(request)
+    _start_session(request, discord_login.Player(claims.user_id, claims.name))
+    return _home(request)
 
 
 async def logout(request: Request):
@@ -234,7 +292,11 @@ def build_my_list(entries: list[dict], recent: list[dict], catalog: list[dict]) 
 
 def index(request: Request):
     player = _player(request)
-    context = {"player": player, "flash": request.session.pop("flash", None)}
+    context = {
+        "player": player,
+        "flash": request.session.pop("flash", None),
+        "links_on": bool(request.app.state.settings.link_secret),
+    }
     if player:
         top, others = build_my_list(
             db.get_adventure_wishlist_for_user(player.id), db.get_recent_warhorn_sessions(limit=8), get_catalog()
@@ -363,6 +425,8 @@ def create_app(settings: Settings | None = None) -> Starlette:
             Route("/", index),
             Route("/login", login),
             Route(CALLBACK_PATH, callback),
+            Route("/signin", link_page),
+            Route("/signin", link_signin, methods=["POST"]),
             Route("/logout", logout, methods=["POST"]),
             Route("/api/suggest", suggest),
             Route("/add", add, methods=["POST"]),

@@ -211,6 +211,12 @@ def init_schema():
                 PRIMARY KEY (discord_event_id, discord_user_id)
             ) CHARACTER SET utf8mb4
         """)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS used_signin_links (
+                nonce VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL PRIMARY KEY,
+                used_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
         cursor.execute("DROP TABLE IF EXISTS player_wishlist")
         cursor.execute("DROP TABLE IF EXISTS session_wishlist")
         conn.commit()
@@ -791,6 +797,25 @@ def claim_interest_dm(discord_event_id: int, discord_user_id: int) -> bool:
             "INSERT IGNORE INTO discord_event_interest_dms (discord_event_id, discord_user_id) VALUES (%s, %s)",
             (discord_event_id, discord_user_id),
         )
+        claimed = cursor.rowcount == 1
+        conn.commit()
+        cursor.close()
+        return claimed
+    finally:
+        conn.close()
+
+
+def claim_signin_link(nonce: str) -> bool:
+    """Record that a wishlist sign-in link was used. Returns False if it already was.
+
+    Only the used link's random id is stored, which can't sign anyone in.
+    """
+    conn = _connect()
+    try:
+        cursor = conn.cursor()
+        # Links expire after minutes (utils/wishlist_link.py), so older ids are no longer needed.
+        cursor.execute("DELETE FROM used_signin_links WHERE used_at < CURRENT_TIMESTAMP - INTERVAL 1 DAY")
+        cursor.execute("INSERT IGNORE INTO used_signin_links (nonce) VALUES (%s)", (nonce,))
         claimed = cursor.rowcount == 1
         conn.commit()
         cursor.close()

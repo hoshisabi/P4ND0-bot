@@ -35,7 +35,8 @@ Things to know:
 
 ## Player wishlist page
 
-Players sign in with Discord and add, remove and rank their own wishlist. Hosted on Render from `render.yaml`.
+Players sign in with Discord, or with the link in the bot's `/wishlist` replies, and add, remove and rank their own
+wishlist. Hosted on Render from `render.yaml`.
 
 To run it on your own machine, set `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` and `WEB_GUILD_ID` in `.env`, stop the
 admin page if it's running (they share a port), then run `uv run --group web python -m web.player` and open

@@ -94,12 +94,24 @@
   </div>
 </main>
 <script src="/static/app.js?v={{ asset_version() }}"></script>
+{% elif signin %}
+<main class="single">
+  <section class="sheet">
+    <h2>Sign in as {{ signin.name }}?</h2>
+    <p>This link came from the PandoDnD bot. Only continue if that's you.</p>
+    <form method="post" action="/signin">
+      <input type="hidden" name="t" value="{{ signin.token }}">
+      <button type="submit" class="primary">Sign in</button>
+    </form>
+  </section>
+</main>
 {% else %}
 <main class="single">
   <section class="sheet">
     <h2>Sign in to see your list</h2>
     <p>Add, remove and rank the adventures you want to play. It's the same list as <code>/wishlist</code> in Discord.</p>
     <p><a class="button primary" href="/login">Sign in with Discord</a></p>
+    {% if links_on %}<p class="hint">Or run <code>/wishlist list</code> in Discord and use the link in the reply.</p>{% endif %}
     <p class="hint">Discord will share your name and your PandoDnD server profile, including your roles. This page keeps only your Discord id and display name.</p>
   </section>
 </main>

@@ -29,5 +29,7 @@ services:
         sync: false
       - key: WEB_GUILD_ID
         sync: false
+      - key: WISHLIST_LINK_SECRET  # same value as in the bot's .env; without it, the bot's sign-in links are off
+        sync: false
       - key: SESSION_SECRET
         generateValue: true

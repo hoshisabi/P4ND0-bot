@@ -26,10 +26,13 @@ tooling conventions (`uv`, PowerShell, secrets in `.env`) and `TASKS.md` for the
 - Players sign in with Discord and edit their own wishlist. Run locally: `uv run --group web python -m web.player` →
   http://127.0.0.1:8765 (same port as the admin page, because Discord only accepts registered redirect URLs).
 - The Discord id comes from the signed session, never from a form or URL. Keep it that way for new routes.
+- `/wishlist` replies about your own list carry a sign-in link (`utils/wishlist_link.py`), so signing in works when Discord
+  rate limits Render. Put `web_link_note` only in ephemeral replies. The page asks before it uses a link up.
 - `/admin/` is the admin page, for `ADMIN_DISCORD_ID` in `web/app.py` only. New admin routes go in `ADMIN_ROUTES`, which
   `web/player.py` wraps in `admin_only`; every POST form there needs `nav_fields()` for the form token.
 - `render.yaml` must never start `web.app`: that is the local admin page, and it has no login.
-- Settings: `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET`, `WEB_GUILD_ID`; hosted also `SESSION_SECRET`, and
+- Settings: `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET`, `WEB_GUILD_ID`; `WISHLIST_LINK_SECRET` (same value for the bot and
+  the page, 32+ characters; without it the links are off); hosted also `SESSION_SECRET`, and
   `PLAYER_WEB_URL` for a custom domain.
 
 ## Discord events

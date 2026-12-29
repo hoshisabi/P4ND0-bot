@@ -25,7 +25,6 @@ from utils.warhorn_api import (
     parse_warhorn_dt,
 )
 from utils.wishlist_format import (
-    WEB_LINK_NOTE,
     build_browse_catalog,
     build_player_wishlists,
     build_wishlist_catalog,
@@ -38,6 +37,7 @@ from utils.wishlist_format import (
     plan_wishlist_trim,
     resolve_wishlist_number,
 )
+from utils.wishlist_link import web_link_note
 
 WARHORN_SLUG = "pandodnd"
 WARHORN_API_ENDPOINT = "https://warhorn.net/graphql"
@@ -48,18 +48,18 @@ DEFAULT_STREAMING = "2 hours streaming"
 EASTERN = ZoneInfo("America/New_York")
 
 
-def _wishlist_browse_embed(*, include_requesters: bool = False) -> discord.Embed | None:
+def _wishlist_browse_embed(link_note: str, *, include_requesters: bool = False) -> discord.Embed | None:
     catalog = _wishlist_browse_catalog()
     if not catalog:
         return None
 
     body = format_browse_catalog(catalog, include_requesters=include_requesters)
-    if len(body) > 3900:  # leaves room for the link under Discord's 4096 limit
-        body = body[:3897] + "..."
+    if len(body) > 3500:  # leaves room for the link under Discord's 4096 limit
+        body = body[:3497] + "..."
 
     embed = discord.Embed(
         title="Adventure Wishlist",
-        description=f"{body}\n\n{WEB_LINK_NOTE}",
+        description=f"{body}\n\n{link_note}",
         color=discord.Color.gold(),
     )
     embed.set_footer(
@@ -279,11 +279,12 @@ class Sessions(commands.Cog):
     @wishlist_group.command(name="browse", description="View adventures others have requested, numbered for easy joining.")
     async def wishlist_browse(self, interaction: discord.Interaction):
         is_admin = bool(interaction.user.guild_permissions.administrator)
-        embed = _wishlist_browse_embed(include_requesters=is_admin)
+        link_note = web_link_note(interaction.user, interaction.guild)
+        embed = _wishlist_browse_embed(link_note, include_requesters=is_admin)
         if not embed:
             await interaction.response.send_message(
                 "No adventures on the wishlist yet. Use `/wishlist add adventure:...` to request one.\n"
-                + WEB_LINK_NOTE,
+                + link_note,
                 ephemeral=True,
                 suppress_embeds=True,
             )
@@ -313,11 +314,12 @@ class Sessions(commands.Cog):
 
         if adventure is None and number is None:
             is_admin = bool(interaction.user.guild_permissions.administrator)
-            embed = _wishlist_browse_embed(include_requesters=is_admin)
+            link_note = web_link_note(interaction.user, interaction.guild)
+            embed = _wishlist_browse_embed(link_note, include_requesters=is_admin)
             if not embed:
                 await interaction.response.send_message(
                     "No adventures on the wishlist yet. Use `/wishlist add adventure:...` to request one.\n"
-                    + WEB_LINK_NOTE,
+                    + link_note,
                     ephemeral=True,
                     suppress_embeds=True,
                 )
@@ -390,7 +392,7 @@ class Sessions(commands.Cog):
         if typed and typed != adventure:
             message += f"\n-# Matched from “{typed}”."
         if not added_by_other:
-            message += f"\n{WEB_LINK_NOTE}"
+            message += f"\n{web_link_note(interaction.user, interaction.guild)}"
         await interaction.response.send_message(message, ephemeral=True, suppress_embeds=True)
 
     @wishlist_group.command(name="remove", description="Remove an adventure from the wishlist.")
@@ -456,7 +458,7 @@ class Sessions(commands.Cog):
         if added_by_other:
             message = f"Removed **{adventure}** from {target.display_name}'s wishlist."
         else:
-            message = f"Removed **{adventure}** from your wishlist.\n{WEB_LINK_NOTE}"
+            message = f"Removed **{adventure}** from your wishlist.\n{web_link_note(interaction.user, interaction.guild)}"
         await interaction.response.send_message(message, ephemeral=True, suppress_embeds=True)
 
     @wishlist_group.command(name="top", description="Choose your Top 3: the requests that count most when picking what to run.")
@@ -519,7 +521,7 @@ class Sessions(commands.Cog):
         if prefix and typed != matched:
             message += f"\n-# Matched from “{typed}”."
         if for_self:
-            message += f"\n{WEB_LINK_NOTE}"
+            message += f"\n{web_link_note(interaction.user, interaction.guild)}"
         await interaction.response.send_message(message, ephemeral=True, suppress_embeds=True)
 
     @wishlist_group.command(name="list", description="View adventure wishlist entries.")
@@ -566,10 +568,10 @@ class Sessions(commands.Cog):
             title = "Your Adventure Wishlist"
             own_list = True
 
-        if len(body) > 3900:  # leaves room for the link under Discord's 4096 limit
-            body = body[:3897] + "..."
+        if len(body) > 3500:  # leaves room for the link under Discord's 4096 limit
+            body = body[:3497] + "..."
         if own_list:
-            body += f"\n\n{WEB_LINK_NOTE}"
+            body += f"\n\n{web_link_note(interaction.user, interaction.guild)}"
 
         embed = discord.Embed(title=title, description=body, color=discord.Color.gold())
         await interaction.response.send_message(embed=embed, ephemeral=True)

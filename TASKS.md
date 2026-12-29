@@ -167,6 +167,18 @@ Players sign in with Discord and add, remove and rank their own wishlist entries
       wishlist or in a logged session, not every server member. The local page still works and has the full list.
 - [x] Deployed the hosted admin page 2026-12-26. Signed-out requests to every admin route are refused on Render; Dan
       checked it with a real sign-in. Needed a manual deploy in Render: a push alone didn't start one.
+- [x] Rate limits (2026-12-29): Discord answered `429` to `oauth2/token` from Render while the same client id and secret
+      worked from another address. Render's outbound addresses are shared, so that is the likely source. The page now
+      says how long to wait, and the log has `Retry-After`, the scope and the start of the response.
+- [x] Sign-in links from the bot (`utils/wishlist_link.py`), so signing in doesn't need Discord to answer Render:
+      - `/wishlist` replies about your own list carry a link signed with `WISHLIST_LINK_SECRET`, good for 10 minutes.
+      - It works once. `used_signin_links` holds only ids of used links, which can't sign anyone in, so the unencrypted
+        database connection is acceptable for it.
+      - Opening the link shows "Sign in as ...?" first, so a link preview can't use it up.
+      - The link names the server it was made in; the page accepts only `WEB_GUILD_ID`.
+      - It signs in the same player as the Discord button, so Dan's link also opens `/admin/`.
+- [ ] Turn the links on: set the same `WISHLIST_LINK_SECRET` in Render's Environment and the bot host's `.env`, deploy the
+      page first, then the bot (its startup creates `used_signin_links`). Then check a real link.
 - [ ] Add the custom domain in Render, the CNAME record in DNS, the new redirect URL in Discord, and
       `PLAYER_WEB_URL` in Render's Environment. Then change `WISHLIST_WEB_URL` in `utils/wishlist_format.py`.
 
