@@ -124,9 +124,9 @@ query. Tables and an example query are in `AGENTS.md` under "Session rewards". C
 - [x] Tables, `/rewards` saving, recipient picker. Tested with fakes, and the SQL against a local MariaDB 11.1.6.
 - [x] Backfill script with a dry run. Rehearsed on a local MariaDB: 111 records, 34 with recipients, no duplicates when
       run again.
-- [ ] Run the backfill on the live database (creates the tables). Needs Dan's yes.
+- [x] Ran the backfill on the live database 2027-01-01: 111 records, 313 items, 199 recipients.
 - [ ] Deploy the bot, then check the picker and a second `/rewards` in Discord.
-- [ ] Open: one player was tagged on the 2026-12-02 post but isn't on the page. Left out for now.
+- [x] One player was tagged on the 2026-12-02 post but isn't on the page. Left out: the page decides (Dan, 2027-01-01).
 - [ ] Open: fix the two `sessions` findings above?
 
 ### Wishlist web app (proof of concept)
