@@ -109,3 +109,17 @@ def test_format_rewards_message_adds_mentions_to_full_message():
         participant_ids=[999],
     )
     assert message == f"{full}\n<@999>"
+
+
+def test_select_rewards_session_ignores_last_week_touched_by_clearing_picks():
+    # /gotime updates last week's row when it clears character picks; if it then can't reach Warhorn,
+    # last week is the only row updated today.
+    rows = [
+        _session_row(
+            1,
+            "Last week's adventure",
+            datetime(2026, 6, 3, 19, 0, tzinfo=EASTERN),
+            datetime(2026, 6, 10, 19, 0, tzinfo=EASTERN),
+        ),
+    ]
+    assert select_rewards_session(rows, now=datetime(2026, 6, 10, 21, 0, tzinfo=EASTERN)) is None

@@ -40,5 +40,29 @@ tooling conventions (`uv`, PowerShell, secrets in `.env`) and `TASKS.md` for the
   click Interested. Off unless `.env` has `EVENTS_GUILD_ID`; the bot needs Manage Events in that guild.
   Decisions are in `TASKS.md` under "Discord events from Warhorn".
 
+## Session rewards
+What was awarded at each session and who received it. `/rewards` writes it; `scripts/backfill_rewards.py` filled in the
+history from `#dan-session-logs` and scrollcase. Decisions are in `TASKS.md` under "Session rewards table".
+- `session_rewards`: one row per rewards post. `session_date` is the Eastern game night. `gold_gp` is per player.
+  `rewards_text` is what was typed, `recap_text` the scrollcase page's Rewards section. A value that couldn't be read is NULL.
+  `session_id` is NULL if `/gotime` didn't log that session. `source` is `rewards_command` or `backfill`.
+- `session_reward_items`: one row per item or story award (`reward_id`, `item_name`).
+- `session_reward_recipients`: one row per player (`reward_id`, `discord_user_id`, `player_name`, `character_name`). Match on
+  `discord_user_id`; it is NULL for a player whose id isn't known. The DM is `session_rewards.dm_user_id`, not a recipient.
+- **Always filter `superseded_by IS NULL`.** A corrected post stays in the table, pointing at the row that replaced it.
+- **`recipients_known = 0` means nobody recorded the full list**, so a missing player is "unknown", not "no". That covers
+  most sessions before 2026-05-13.
+
+Did a player ever receive rewards for an adventure?
+```sql
+SELECT r.session_date, r.adventure, r.gold_gp, r.discord_url,
+       CASE WHEN p.id IS NOT NULL THEN 'yes' WHEN r.recipients_known THEN 'no' ELSE 'unknown' END AS received
+FROM session_rewards r
+LEFT JOIN session_reward_recipients p ON p.reward_id = r.id AND p.discord_user_id = 123456789012345678
+WHERE r.superseded_by IS NULL AND r.adventure_code = 'PS-DC-PUB-02'
+ORDER BY r.session_date;
+```
+
 ## Notes
+- This repo is public. Lists that match player names to Discord ids stay out of it (`backfill_data/` is gitignored).
 - Never commit `.env`, tokens or database credentials.

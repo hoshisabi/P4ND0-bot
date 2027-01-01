@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 import mysql.connector
 
 from utils.log import log
+from utils.rewards import same_adventure
 from utils.wishlist_rank import TOP_PICKS, initial_top_picks, merged_rank, reorder_top_picks
 
 EASTERN = ZoneInfo("America/New_York")
@@ -72,6 +73,58 @@ def _connect():
         charset="utf8mb4",
         collation="utf8mb4_unicode_ci",
     )
+
+
+def create_rewards_tables(cursor) -> None:
+    """Rewards given at each session. Described in AGENTS.md ("Session rewards"); other repos read these."""
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS session_rewards (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            session_id INT NULL,
+            warhorn_session_id VARCHAR(255) NULL,
+            session_date DATE NOT NULL,
+            adventure VARCHAR(255) NOT NULL,
+            adventure_code VARCHAR(64) NULL,
+            dm_user_id BIGINT NULL,
+            gold_gp DECIMAL(10,2) NULL,
+            downtime_days DECIMAL(5,1) NULL,
+            streaming_hours DECIMAL(4,1) NULL,
+            rewards_text TEXT NOT NULL,
+            posted_text TEXT NULL,
+            recap_text MEDIUMTEXT NULL,
+            recap_ref VARCHAR(255) NULL,
+            recipients_known TINYINT(1) NOT NULL DEFAULT 0,
+            discord_channel_id BIGINT NULL,
+            discord_message_id BIGINT NULL UNIQUE,
+            discord_url VARCHAR(255) NULL,
+            source VARCHAR(32) NOT NULL,
+            note TEXT NULL,
+            superseded_by INT NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            KEY ix_rewards_date (session_date),
+            KEY ix_rewards_code (adventure_code)
+        ) CHARACTER SET utf8mb4
+    """)
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS session_reward_items (
+            reward_id INT NOT NULL,
+            position SMALLINT NOT NULL,
+            item_name VARCHAR(500) NOT NULL,
+            PRIMARY KEY (reward_id, position)
+        ) CHARACTER SET utf8mb4
+    """)
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS session_reward_recipients (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            reward_id INT NOT NULL,
+            discord_user_id BIGINT NULL,
+            player_name VARCHAR(255) NOT NULL,
+            character_name VARCHAR(255) NULL,
+            note VARCHAR(500) NULL,
+            UNIQUE KEY uq_reward_recipient (reward_id, discord_user_id),
+            KEY ix_recipient_user (discord_user_id)
+        ) CHARACTER SET utf8mb4
+    """)
 
 
 def init_schema():
@@ -217,6 +270,7 @@ def init_schema():
                 used_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )
         """)
+        create_rewards_tables(cursor)
         cursor.execute("DROP TABLE IF EXISTS player_wishlist")
         cursor.execute("DROP TABLE IF EXISTS session_wishlist")
         conn.commit()
@@ -1014,7 +1068,13 @@ def select_rewards_session(rows: list[dict], now: datetime | None = None) -> dic
     if by_start:
         return max(by_start, key=lambda row: row["updated_at"])
 
-    by_logged = [row for row in rows if _eastern_date(row["updated_at"]) in reference_dates]
+    # /gotime also touches updated_at on past sessions when it clears their character picks, so those don't count.
+    by_logged = [
+        row
+        for row in rows
+        if _eastern_date(row["updated_at"]) in reference_dates
+        and _eastern_date(row["session_starts_at"]) >= min(reference_dates)
+    ]
     if by_logged:
         return max(by_logged, key=lambda row: row["updated_at"])
 
@@ -1026,7 +1086,8 @@ def get_rewards_session(now: datetime | None = None):
     try:
         cursor = conn.cursor(dictionary=True)
         cursor.execute(
-            "SELECT id, session_name, session_starts_at, updated_at FROM sessions ORDER BY updated_at DESC",
+            "SELECT id, warhorn_session_id, session_name, session_starts_at, updated_at "
+            "FROM sessions ORDER BY updated_at DESC",
         )
         rows = cursor.fetchall()
         cursor.close()
@@ -1060,6 +1121,129 @@ def get_rewards_session_players(now: datetime | None = None) -> list[int]:
     if not session:
         return []
     return get_session_players(session["id"])
+
+
+def get_session_player_details(session_id: int) -> list[dict]:
+    """Who /gotime logged, as ``discord_user_id``, ``player_name`` and ``character_name``."""
+    conn = _connect()
+    try:
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """SELECT discord_user_id, COALESCE(display_name, '') AS player_name, character_name
+               FROM session_players WHERE session_id = %s ORDER BY display_name""",
+            (session_id,),
+        )
+        rows = cursor.fetchall()
+        cursor.close()
+        return rows
+    finally:
+        conn.close()
+
+
+# --- Session Rewards ---
+
+_REWARD_COLUMNS = (
+    "session_id", "warhorn_session_id", "session_date", "adventure", "adventure_code", "dm_user_id",
+    "gold_gp", "downtime_days", "streaming_hours", "rewards_text", "posted_text", "recap_text", "recap_ref",
+    "recipients_known", "discord_channel_id", "discord_message_id", "discord_url", "source", "note",
+)
+
+
+def _insert_recipients(cursor, reward_id: int, recipients: list[dict]) -> None:
+    for person in recipients:
+        cursor.execute(
+            """INSERT INTO session_reward_recipients
+                   (reward_id, discord_user_id, player_name, character_name, note)
+               VALUES (%s, %s, %s, %s, %s)""",
+            (reward_id, person.get("discord_user_id"), person["player_name"],
+             person.get("character_name"), person.get("note")),
+        )
+
+
+def insert_session_rewards(cursor, reward: dict, items: list[str], recipients: list[dict]) -> int:
+    """Add one rewards record. The caller commits. ``reward`` may leave out columns that are NULL."""
+    values = [reward.get(column) for column in _REWARD_COLUMNS]
+    values[_REWARD_COLUMNS.index("recipients_known")] = int(bool(reward.get("recipients_known")))
+    cursor.execute(
+        f"INSERT INTO session_rewards ({', '.join(_REWARD_COLUMNS)}) VALUES ({', '.join(['%s'] * len(values))})",
+        values,
+    )
+    reward_id = cursor.lastrowid
+    for position, item in enumerate(items, start=1):
+        cursor.execute(
+            "INSERT INTO session_reward_items (reward_id, position, item_name) VALUES (%s, %s, %s)",
+            (reward_id, position, item[:500]),
+        )
+    _insert_recipients(cursor, reward_id, recipients)
+    return reward_id
+
+
+def save_session_rewards(reward: dict, items: list[str], recipients: list[dict]) -> dict:
+    """Save a /rewards post. It replaces earlier posts from the same night for the same session or adventure.
+
+    Returns ``{"id", "replaced": [adventure], "others": [{"id", "adventure"}]}``, where ``others`` are
+    that night's current rewards for a different adventure, which were left alone.
+    """
+    conn = _connect()
+    try:
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """SELECT id, session_id, adventure FROM session_rewards
+               WHERE session_date=%s AND superseded_by IS NULL FOR UPDATE""",
+            (reward["session_date"],),
+        )
+        earlier = cursor.fetchall()
+        reward_id = insert_session_rewards(cursor, reward, items, recipients)
+        replaced, others = [], []
+        for row in earlier:
+            same_session = reward.get("session_id") is not None and row["session_id"] == reward["session_id"]
+            if same_session or same_adventure(row["adventure"], reward["adventure"]):
+                cursor.execute("UPDATE session_rewards SET superseded_by=%s WHERE id=%s", (reward_id, row["id"]))
+                replaced.append(row["adventure"])
+            else:
+                others.append({"id": row["id"], "adventure": row["adventure"]})
+        conn.commit()
+        cursor.close()
+        return {"id": reward_id, "replaced": replaced, "others": others}
+    finally:
+        conn.close()
+
+
+def supersede_session_rewards(old_ids: list[int], new_id: int) -> None:
+    conn = _connect()
+    try:
+        cursor = conn.cursor()
+        for old_id in old_ids:
+            cursor.execute(
+                "UPDATE session_rewards SET superseded_by=%s WHERE id=%s AND id<>%s", (new_id, old_id, new_id)
+            )
+        conn.commit()
+        cursor.close()
+    finally:
+        conn.close()
+
+
+def set_reward_recipients(reward_id: int, recipients: list[dict]) -> None:
+    """Make ``recipients`` the full list. People who stay keep their character and note."""
+    conn = _connect()
+    try:
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            "SELECT discord_user_id FROM session_reward_recipients WHERE reward_id=%s AND discord_user_id IS NOT NULL",
+            (reward_id,),
+        )
+        current = {row["discord_user_id"] for row in cursor.fetchall()}
+        wanted = {person["discord_user_id"] for person in recipients}
+        for user_id in current - wanted:
+            cursor.execute(
+                "DELETE FROM session_reward_recipients WHERE reward_id=%s AND discord_user_id=%s", (reward_id, user_id)
+            )
+        _insert_recipients(cursor, reward_id, [p for p in recipients if p["discord_user_id"] not in current])
+        cursor.execute("UPDATE session_rewards SET recipients_known=1 WHERE id=%s", (reward_id,))
+        conn.commit()
+        cursor.close()
+    finally:
+        conn.close()
 
 
 # --- Announcement Log ---

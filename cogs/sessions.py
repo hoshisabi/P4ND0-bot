@@ -18,6 +18,14 @@ from utils.adventure_catalog import (
     suggest_adventures,
 )
 from utils.log import log
+from utils.rewards import (
+    adventure_code,
+    game_night,
+    parse_downtime,
+    parse_gold_and_items,
+    parse_streaming,
+    same_adventure,
+)
 from utils.session_format import build_gotime_embed
 from utils.warhorn_api import (
     WarhornClient,
@@ -86,6 +94,59 @@ def _recent_session_choices() -> list[tuple[str, str]]:
 
 def _choices(pairs: list[tuple[str, str]]) -> list[app_commands.Choice[str]]:
     return [app_commands.Choice(name=label, value=value) for label, value in pairs]
+
+
+class RewardRecipientsView(discord.ui.View):
+    """Under the private /rewards reply: change who the saved record lists, without touching the posts."""
+
+    def __init__(self, reward_id: int, recipient_ids: list[int], dm_user_id: int, others: list[dict]):
+        super().__init__(timeout=840)  # the reply can't be edited after 15 minutes
+        self.reward_id = reward_id
+        self.dm_user_id = dm_user_id
+        self.others = others
+        self.picker = discord.ui.UserSelect(
+            placeholder="Who received rewards?",
+            min_values=0,
+            max_values=25,
+            default_values=[
+                discord.SelectDefaultValue(id=user_id, type=discord.SelectDefaultValueType.user)
+                for user_id in recipient_ids[:25]
+            ],
+        )
+        self.picker.callback = self.save_recipients
+        self.add_item(self.picker)
+        if others:
+            names = ", ".join(other["adventure"] for other in others)
+            button = discord.ui.Button(label=f"Replace {names}"[:80], style=discord.ButtonStyle.secondary)
+            button.callback = self.replace_others
+            self.replace_button = button
+            self.add_item(button)
+
+    async def save_recipients(self, interaction: discord.Interaction):
+        people = [
+            {"discord_user_id": user.id, "player_name": user.display_name}
+            for user in self.picker.values
+            if not user.bot and user.id != self.dm_user_id
+        ]
+        try:
+            db.set_reward_recipients(self.reward_id, people)
+        except Exception as e:
+            log(f"[Sessions] Could not save reward recipients for {self.reward_id}: {e}")
+            await interaction.response.send_message("⚠️ The recipient list was **not saved**. Try again.", ephemeral=True)
+            return
+        names = ", ".join(person["player_name"] for person in people) or "nobody"
+        await interaction.response.send_message(f"Saved recipients: {names}.", ephemeral=True)
+
+    async def replace_others(self, interaction: discord.Interaction):
+        try:
+            db.supersede_session_rewards([other["id"] for other in self.others], self.reward_id)
+        except Exception as e:
+            log(f"[Sessions] Could not replace earlier rewards with {self.reward_id}: {e}")
+            await interaction.response.send_message("⚠️ The earlier rewards were **not replaced**. Try again.", ephemeral=True)
+            return
+        self.remove_item(self.replace_button)
+        await interaction.response.edit_message(view=self)
+        await interaction.followup.send("Marked the earlier rewards as replaced.", ephemeral=True)
 
 
 class Sessions(commands.Cog):
@@ -750,11 +811,20 @@ class Sessions(commands.Cog):
     ):
         await interaction.response.defer(ephemeral=True)
 
-        rewards_session = db.get_rewards_session()
-        resolved_adventure = adventure or self._derive_adventure_name(rewards_session)
-        participant_ids = (
-            db.get_session_players(rewards_session["id"]) if rewards_session else []
-        )
+        lookup_failed = False
+        players: list[dict] = []
+        try:
+            rewards_session = db.get_rewards_session()
+            if rewards_session:
+                players = db.get_session_player_details(rewards_session["id"])
+        except Exception as e:
+            log(f"[Sessions] Could not look up the /rewards session: {e}")
+            rewards_session, lookup_failed = None, True
+        if lookup_failed:
+            resolved_adventure = adventure or self._warhorn_current_session_name()
+        else:
+            resolved_adventure = adventure or self._derive_adventure_name(rewards_session)
+        participant_ids = [player["discord_user_id"] for player in players]
 
         try:
             message_text = self._format_rewards_message(
@@ -780,13 +850,86 @@ class Sessions(commands.Cog):
         logs_message = await logs_channel.send(message_text)
 
         adventure_label = resolved_adventure or message_text.split(",")[0]
+        saved, recipients = None, [p for p in players if p["discord_user_id"] != interaction.user.id]
+        try:
+            saved = self._save_rewards(
+                rewards, adventure_label, streaming, message_text, logs_message, rewards_session, recipients,
+                dm_user_id=interaction.user.id,
+            )
+        except Exception as e:
+            log(f"[Sessions] Could not save rewards for {adventure_label} ({logs_message.jump_url}): {e}")
+
         await text_channel.send(
             f"📋 **Rewards posted** for {adventure_label} → {logs_message.jump_url}"
         )
 
+        reply = f"Posted rewards to {logs_channel.mention} and linked in {text_channel.mention}."
+        if saved is None:
+            await interaction.followup.send(
+                f"{reply}\n⚠️ The rewards were **not saved to the database**. The post is the only record: "
+                f"{logs_message.jump_url}",
+                ephemeral=True,
+            )
+            return
+
+        if saved["replaced"]:
+            reply += "\nSaved. This replaces the rewards saved earlier for this session."
+        else:
+            reply += "\nSaved."
+        if saved["others"]:
+            names = ", ".join(f"**{other['adventure']}**" for other in saved["others"])
+            reply += f"\nAlso saved for tonight: {names}. If this post corrects it, use the Replace button."
+        if recipients:
+            reply += "\nRecipients are the players `/gotime` logged. Change them below if someone was only listening."
+        else:
+            reply += "\nNo players were logged for this session, so pick who received rewards below."
         await interaction.followup.send(
-            f"Posted rewards to {logs_channel.mention} and linked in {text_channel.mention}.",
+            reply,
             ephemeral=True,
+            view=RewardRecipientsView(
+                saved["id"], [p["discord_user_id"] for p in recipients], interaction.user.id, saved["others"]
+            ),
+        )
+
+    @staticmethod
+    def _save_rewards(
+        rewards: str,
+        adventure: str,
+        streaming: str,
+        message_text: str,
+        logs_message,
+        session: dict | None,
+        recipients: list[dict],
+        *,
+        dm_user_id: int,
+    ) -> dict:
+        full_message = REWARDS_STATIC in rewards  # the whole post was typed, adventure name included
+        if full_message:
+            adventure = rewards.split(",")[0].strip()
+        # An adventure typed for something other than the logged session isn't tied to that session.
+        linked = session if session and same_adventure(adventure, session["session_name"]) else None
+        gold, items = parse_gold_and_items(rewards.partition(",")[2] if full_message else rewards)
+        return db.save_session_rewards(
+            {
+                "session_id": linked["id"] if linked else None,
+                "warhorn_session_id": linked.get("warhorn_session_id") if linked else None,
+                "session_date": game_night(),
+                "adventure": adventure[:255],
+                "adventure_code": adventure_code(adventure),
+                "dm_user_id": dm_user_id,
+                "gold_gp": gold,
+                "downtime_days": parse_downtime(message_text),
+                "streaming_hours": parse_streaming(rewards if full_message else streaming),
+                "rewards_text": rewards,
+                "posted_text": message_text,
+                "recipients_known": bool(recipients),
+                "discord_channel_id": logs_message.channel.id,
+                "discord_message_id": logs_message.id,
+                "discord_url": logs_message.jump_url,
+                "source": "rewards_command",
+            },
+            items,
+            recipients,
         )
 
     @gotime.error

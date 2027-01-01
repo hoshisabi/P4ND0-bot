@@ -93,6 +93,42 @@ Discord's own "Interested" reminders. Code: `cogs/discord_events.py`, `utils/dis
 - [ ] Not yet seen live: the Interested DM, and the event starting and ending by itself (first due 2026-12-30, 7 PM ET).
 - [ ] Open: post somewhere for people whose DMs are closed, if that turns out to matter.
 
+### Session rewards table
+Rewards were only recorded as Discord posts, so "did this player ever get rewards for that adventure?" had nothing to
+query. Tables and an example query are in `AGENTS.md` under "Session rewards". Code: `utils/rewards.py`, `utils/db.py`,
+`cogs/sessions.py`, `scripts/backfill_rewards.py`.
+
+**Decisions (2027-01-01):**
+- A second `/rewards` for the same session or adventure on the same night fully replaces the first. The old row is kept
+  and marked with `superseded_by`; both Discord posts stay. A different adventure that night is saved separately, and
+  the private reply has a Replace button for when it was a correction.
+- The DM has a column of their own (`dm_user_id`) and isn't a recipient. `/rewards` still tags them.
+- Recipients start as the players `/gotime` logged. The private reply has a player picker to change the saved list, because
+  someone in voice may only be listening. It works for 14 minutes and doesn't change the post.
+- If the save fails, the post still goes out and the private reply says it wasn't saved.
+- With no `/gotime` session, the row is saved by date and adventure with unknown recipients.
+- `/rewards` no longer picks a past session just because `/gotime` touched its row while clearing character picks.
+- Backfill: the `#dan-session-logs` post is the source for what was awarded, because it goes back to 2025-01-01 and
+  scrollcase only to 2026-05-13. The scrollcase page is the source for who played. With no page, the players tagged
+  on the post are used; with neither, recipients are unknown.
+- The name-to-id mapping and per-post corrections are in `backfill_data/`, which is gitignored because this repo is public.
+
+**Found while comparing sources:**
+- `/gotime` on 2026-06-10 logged that night's players against the 2026-06-17 session, so that `sessions` row lists both
+  nights' players. The backfill uses the page's roster. The `session_players` rows are unchanged.
+- The pages for 2026-07-08, 07-15 and 07-22 say 5 days of downtime; the posts say 10. The backfill keeps 10.
+- `sessions.session_starts_at` holds Pacific local time (16:00 for a 7 PM Eastern start), while
+  `warhorn_sessions.session_starts_at` holds UTC. The dates agree, so rewards aren't affected.
+
+**Tasks:**
+- [x] Tables, `/rewards` saving, recipient picker. Tested with fakes, and the SQL against a local MariaDB 11.1.6.
+- [x] Backfill script with a dry run. Rehearsed on a local MariaDB: 111 records, 34 with recipients, no duplicates when
+      run again.
+- [ ] Run the backfill on the live database (creates the tables). Needs Dan's yes.
+- [ ] Deploy the bot, then check the picker and a second `/rewards` in Discord.
+- [ ] Open: one player was tagged on the 2026-12-02 post but isn't on the page. Left out for now.
+- [ ] Open: fix the two `sessions` findings above?
+
 ### Wishlist web app (proof of concept)
 Local admin page for the wishlist, because managing it through slash commands is slow: browse is a numbered embed,
 adding means typing names, and trimming or fixing other players' entries takes one command per change.
